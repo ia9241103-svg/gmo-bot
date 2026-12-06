@@ -192,20 +192,7 @@ def _gemini_req(path, body=None, key=""):
         return json.loads(r.read().decode())
 
 
-def pick_gemini_model(key):
-    """使えるモデルの中から、新しい Flash 系を自動で選ぶ"""
-    pref = os.environ.get("GEMINI_MODEL")
-    if pref:
-        return pref
-    names = []
-    for m in _gemini_req("/models?pageSize=200", key=key).get("models", []):
-        n = m["name"].split("/")[-1]
-        ok = "generateContent" in (m.get("supportedGenerationMethods") or m.get("supportedActions") or [])
-        if ok and "flash" in n and not any(x in n for x in ("lite", "image", "tts", "live", "audio", "exp", "preview", "8b")):
-            names.append(n)
-    import re
-    ver = lambda n: [float(x) for x in re.findall(r"\d+(?:\.\d+)?", n)[:1]] or [0]
-    return sorted(names, key=lambda n: (ver(n), "latest" not in n))[-1] if names else "gemini-2.0-flash"
+GEMINI_MODEL = "gemini-4-hydrogen"   # 使うのはこのモデルだけ（ほかのモデルには切り替えない）
 
 
 def snap(v, allowed):
@@ -235,7 +222,7 @@ def ask_gemini(summary):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    model = pick_gemini_model(key)
+    model = GEMINI_MODEL
     prompt = (
         "あなたは暗号資産の自動売買ボットの分析担当です。以下はGMOコインのレバレッジ取引で動かしている"
         "移動平均クロス戦略の、仮想取引の成績と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。\n"
