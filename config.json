@@ -1,12 +1,12 @@
 {
-  "symbol": "BTC_JPY",
+  "symbol": "XRP_JPY",
   "size": 0.1,
   "interval": "1hour",
-  "fast_period": 5,
+  "fast_period": 9,
   "slow_period": 26,
   "allow_short": true,
-  "stop_loss_pct": 1.0,
-  "take_profit_pct": 2.0,
+  "stop_loss_pct": 3.0,
+  "take_profit_pct": 3.0,
   "daily_max_loss_jpy": 30000,
   "poll_seconds": 15,
   "dry_run": true,
@@ -29,6 +29,17 @@
   ],
   "portfolio": [
     {
+      "symbol": "XRP_JPY",
+      "interval": "1hour",
+      "fast_period": 9,
+      "slow_period": 26,
+      "stop_loss_pct": 3.0,
+      "take_profit_pct": 3.0,
+      "allow_short": true,
+      "trail_pct": 0.0,
+      "entry_order": "limit"
+    },
+    {
       "symbol": "BTC_JPY",
       "interval": "1hour",
       "fast_period": 5,
@@ -37,7 +48,11 @@
       "take_profit_pct": 2.0,
       "allow_short": true,
       "trail_pct": 0.0,
-      "entry_order": "limit"
+      "entry_order": "limit",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
     },
     {
       "symbol": "DOGE_JPY",
@@ -48,6 +63,21 @@
       "take_profit_pct": 6.0,
       "allow_short": true,
       "trail_pct": 1.0,
+      "entry_order": "market",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
+    },
+    {
+      "symbol": "BCH_JPY",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 40,
+      "stop_loss_pct": 3.0,
+      "take_profit_pct": 6.0,
+      "allow_short": true,
+      "trail_pct": 2.0,
       "entry_order": "market"
     },
     {
@@ -59,23 +89,27 @@
       "take_profit_pct": 3.0,
       "allow_short": true,
       "trail_pct": 0.0,
-      "entry_order": "limit"
+      "entry_order": "limit",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
     }
   ],
   "trail_pct": 0.0,
   "entry_order": "limit",
   "gemini_filter": "off",
   "market_regime": {
-    "date": "2026-12-06",
+    "date": "2026-12-07",
     "no_long": false,
     "no_short": true,
-    "storm_until_ms": 1796584374597,
+    "storm_until_ms": 1796612220200,
     "reasons": [
       "資金調達率が直近30日でかなり低い（売りに偏り, z=-4.54）→ 新規の売りを控える",
       "前日に売りの強制決済が大量に出ていた → 6時間は嵐モード",
       "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
     ],
-    "expires_ms": 1796656374597
+    "expires_ms": 1796684220200
   },
   "max_coins": 5,
   "max_same_side": 3,
