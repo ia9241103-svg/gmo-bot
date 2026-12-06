@@ -1,316 +1,26 @@
 {
- "run_at": "2026-12-06 14:40",
+ "run_at": "2026-12-06 14:52",
  "days": 90,
  "test_days": 30,
- "notional_jpy": 700000,
+ "notional_jpy": 500000,
+ "max_coins": 3,
  "spreads": {
-  "BTC_JPY": 0.037,
-  "ETH_JPY": 0.054,
-  "XRP_JPY": 0.059,
-  "SOL_JPY": 0.053,
-  "DOGE_JPY": 0.041,
-  "LTC_JPY": 0.284,
-  "BCH_JPY": 0.103,
-  "ADA_JPY": 0.173,
+  "BTC_JPY": 0.03,
+  "ETH_JPY": 0.065,
+  "XRP_JPY": 0.028,
+  "SOL_JPY": 0.042,
+  "DOGE_JPY": 0.068,
+  "LTC_JPY": 0.19,
+  "BCH_JPY": 0.095,
+  "ADA_JPY": 0.158,
   "LINK_JPY": 0.169,
   "DOT_JPY": 1.227,
   "ATOM_JPY": 1.266
  },
- "holding": true,
- "lev_fee_pct_per_day": 0.04,
- "tested": 288,
- "current": {
-  "params": {
-   "symbol": "BTC_JPY",
-   "interval": "1hour",
-   "fast_period": 5,
-   "slow_period": 26,
-   "stop_loss_pct": 1.0,
-   "take_profit_pct": 2.0,
-   "allow_short": true
-  },
-  "label": "BTC 1時間足 5/26 損1.0% 利2.0% 売あり",
-  "train": {
-   "pnl": 43949,
-   "trades": 64,
-   "win_rate": 39,
-   "max_dd": -77061
-  },
-  "test": {
-   "pnl": 35845,
-   "trades": 37,
-   "win_rate": 41,
-   "max_dd": -33290
-  }
- },
- "top": [
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 26,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 9/26 損2.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 104043,
-    "trades": 60,
-    "win_rate": 43,
-    "max_dd": -52920
-   },
-   "test": {
-    "pnl": -16692,
-    "trades": 28,
-    "win_rate": 43,
-    "max_dd": -49591
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 26,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 9/26 損1.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 94588,
-    "trades": 60,
-    "win_rate": 40,
-    "max_dd": -44782
-   },
-   "test": {
-    "pnl": 814,
-    "trades": 28,
-    "win_rate": 36,
-    "max_dd": -35568
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 26,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 12/26 損1.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 66086,
-    "trades": 64,
-    "win_rate": 47,
-    "max_dd": -39232
-   },
-   "test": {
-    "pnl": -62210,
-    "trades": 28,
-    "win_rate": 29,
-    "max_dd": -67112
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 26,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 2.0,
-    "allow_short": false
-   },
-   "label": "BTC 1時間足 9/26 損2.0% 利2.0% 買のみ",
-   "train": {
-    "pnl": 37249,
-    "trades": 30,
-    "win_rate": 40,
-    "max_dd": -43236
-   },
-   "test": {
-    "pnl": -76957,
-    "trades": 14,
-    "win_rate": 21,
-    "max_dd": -76957
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 26,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 12/26 損2.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 36059,
-    "trades": 64,
-    "win_rate": 48,
-    "max_dd": -60668
-   },
-   "test": {
-    "pnl": -44267,
-    "trades": 28,
-    "win_rate": 43,
-    "max_dd": -72912
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 5,
-    "slow_period": 26,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 5/26 損1.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 43949,
-    "trades": 64,
-    "win_rate": 39,
-    "max_dd": -77061
-   },
-   "test": {
-    "pnl": 35845,
-    "trades": 37,
-    "win_rate": 41,
-    "max_dd": -33290
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 20,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 12/20 損1.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 22817,
-    "trades": 84,
-    "win_rate": 32,
-    "max_dd": -54553
-   },
-   "test": {
-    "pnl": -33858,
-    "trades": 41,
-    "win_rate": 32,
-    "max_dd": -68651
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 20,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 4.0,
-    "allow_short": false
-   },
-   "label": "BTC 1時間足 12/20 損1.0% 利4.0% 買のみ",
-   "train": {
-    "pnl": 30461,
-    "trades": 42,
-    "win_rate": 31,
-    "max_dd": -71457
-   },
-   "test": {
-    "pnl": -57788,
-    "trades": 21,
-    "win_rate": 19,
-    "max_dd": -63247
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 40,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 9/40 損2.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 19065,
-    "trades": 48,
-    "win_rate": 35,
-    "max_dd": -52528
-   },
-   "test": {
-    "pnl": -796,
-    "trades": 22,
-    "win_rate": 45,
-    "max_dd": -52973
-   }
-  },
-  {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 40,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "label": "BTC 1時間足 9/40 損1.0% 利2.0% 売あり",
-   "train": {
-    "pnl": 12916,
-    "trades": 48,
-    "win_rate": 31,
-    "max_dd": -49372
-   },
-   "test": {
-    "pnl": 590,
-    "trades": 22,
-    "win_rate": 36,
-    "max_dd": -43216
-   }
-  }
+ "holding": [
+  "BTC_JPY"
  ],
- "per_symbol": {
-  "BTC_JPY": {
-   "params": {
-    "symbol": "BTC_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 26,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 2.0,
-    "allow_short": true
-   },
-   "train": {
-    "pnl": 104043,
-    "trades": 60,
-    "win_rate": 43,
-    "max_dd": -52920
-   },
-   "test": {
-    "pnl": -16692,
-    "trades": 28,
-    "win_rate": 43,
-    "max_dd": -49591
-   },
-   "label": "BTC 1時間足 9/26 損2.0% 利2.0% 売あり"
-  }
- },
+ "tested": 2592,
  "live": {
   "all": {
    "trades": 0,
@@ -337,7 +47,275 @@
    }
   }
  },
- "margin": 9800,
- "adopted": false,
- "new_params": null
+ "margin": 7000,
+ "notes": [
+  "BTC_JPY: ポジション保有中のため設定を維持"
+ ],
+ "current": {
+  "label": "BTC 1時間足 5/26 損1.0% 利2.0% 売あり",
+  "portfolio": [
+   {
+    "symbol": "BTC_JPY",
+    "interval": "1hour",
+    "fast_period": 5,
+    "slow_period": 26,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 2.0,
+    "allow_short": true
+   }
+  ]
+ },
+ "per_symbol": {
+  "BTC_JPY": {
+   "params": {
+    "symbol": "BTC_JPY",
+    "interval": "1hour",
+    "fast_period": 9,
+    "slow_period": 26,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 2.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 69654,
+    "trades": 60,
+    "win_rate": 40,
+    "max_dd": -31708
+   },
+   "test": {
+    "pnl": 1557,
+    "trades": 28,
+    "win_rate": 36,
+    "max_dd": -24953
+   },
+   "label": "BTC 1時間足 9/26 損1.0% 利2.0% 売あり"
+  },
+  "ETH_JPY": {
+   "params": {
+    "symbol": "ETH_JPY",
+    "interval": "15min",
+    "fast_period": 5,
+    "slow_period": 40,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 104760,
+    "trades": 220,
+    "win_rate": 30,
+    "max_dd": -75068
+   },
+   "test": {
+    "pnl": 64535,
+    "trades": 115,
+    "win_rate": 26,
+    "max_dd": -82621
+   },
+   "label": "ETH 15分足 5/40 損3.0% 利6.0% 売あり"
+  },
+  "XRP_JPY": {
+   "params": {
+    "symbol": "XRP_JPY",
+    "interval": "15min",
+    "fast_period": 5,
+    "slow_period": 40,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 129010,
+    "trades": 234,
+    "win_rate": 24,
+    "max_dd": -66915
+   },
+   "test": {
+    "pnl": -50175,
+    "trades": 131,
+    "win_rate": 24,
+    "max_dd": -75501
+   },
+   "label": "XRP 15分足 5/40 損3.0% 利6.0% 売あり"
+  },
+  "SOL_JPY": {
+   "params": {
+    "symbol": "SOL_JPY",
+    "interval": "15min",
+    "fast_period": 12,
+    "slow_period": 26,
+    "stop_loss_pct": 2.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 45555,
+    "trades": 218,
+    "win_rate": 39,
+    "max_dd": -69202
+   },
+   "test": {
+    "pnl": 36927,
+    "trades": 125,
+    "win_rate": 36,
+    "max_dd": -79424
+   },
+   "label": "SOL 15分足 12/26 損2.0% 利6.0% 売あり"
+  },
+  "DOGE_JPY": {
+   "params": {
+    "symbol": "DOGE_JPY",
+    "interval": "1hour",
+    "fast_period": 9,
+    "slow_period": 26,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 4.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 44927,
+    "trades": 66,
+    "win_rate": 27,
+    "max_dd": -77112
+   },
+   "test": {
+    "pnl": 33097,
+    "trades": 31,
+    "win_rate": 26,
+    "max_dd": -35943
+   },
+   "label": "DOGE 1時間足 9/26 損1.0% 利4.0% 売あり"
+  },
+  "LTC_JPY": {
+   "params": {
+    "symbol": "LTC_JPY",
+    "interval": "1hour",
+    "fast_period": 9,
+    "slow_period": 40,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 87765,
+    "trades": 30,
+    "win_rate": 30,
+    "max_dd": -35862
+   },
+   "test": {
+    "pnl": 76934,
+    "trades": 12,
+    "win_rate": 42,
+    "max_dd": -18019
+   },
+   "label": "LTC 1時間足 9/40 損1.0% 利6.0% 売あり"
+  },
+  "BCH_JPY": {
+   "params": {
+    "symbol": "BCH_JPY",
+    "interval": "1hour",
+    "fast_period": 9,
+    "slow_period": 40,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 72612,
+    "trades": 54,
+    "win_rate": 24,
+    "max_dd": -85139
+   },
+   "test": {
+    "pnl": 14675,
+    "trades": 24,
+    "win_rate": 17,
+    "max_dd": -62541
+   },
+   "label": "BCH 1時間足 9/40 損1.0% 利6.0% 売あり"
+  },
+  "ADA_JPY": {
+   "params": {
+    "symbol": "ADA_JPY",
+    "interval": "1hour",
+    "fast_period": 12,
+    "slow_period": 40,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 112116,
+    "trades": 42,
+    "win_rate": 31,
+    "max_dd": -46692
+   },
+   "test": {
+    "pnl": 2184,
+    "trades": 22,
+    "win_rate": 23,
+    "max_dd": -72358
+   },
+   "label": "ADA 1時間足 12/40 損1.0% 利6.0% 売あり"
+  },
+  "LINK_JPY": {
+   "params": {
+    "symbol": "LINK_JPY",
+    "interval": "1hour",
+    "fast_period": 12,
+    "slow_period": 20,
+    "stop_loss_pct": 1.0,
+    "take_profit_pct": 4.0,
+    "allow_short": true
+   },
+   "train": {
+    "pnl": 226905,
+    "trades": 68,
+    "win_rate": 50,
+    "max_dd": -27417
+   },
+   "test": {
+    "pnl": 59285,
+    "trades": 30,
+    "win_rate": 37,
+    "max_dd": -41092
+   },
+   "label": "LINK 1時間足 12/20 損1.0% 利4.0% 売あり"
+  }
+ },
+ "adopted": true,
+ "new_portfolio": [
+  {
+   "symbol": "BTC_JPY",
+   "interval": "1hour",
+   "fast_period": 5,
+   "slow_period": 26,
+   "stop_loss_pct": 1.0,
+   "take_profit_pct": 2.0,
+   "allow_short": true
+  },
+  {
+   "symbol": "LTC_JPY",
+   "interval": "1hour",
+   "fast_period": 9,
+   "slow_period": 40,
+   "stop_loss_pct": 1.0,
+   "take_profit_pct": 6.0,
+   "allow_short": true
+  },
+  {
+   "symbol": "LINK_JPY",
+   "interval": "1hour",
+   "fast_period": 12,
+   "slow_period": 20,
+   "stop_loss_pct": 1.0,
+   "take_profit_pct": 4.0,
+   "allow_short": true
+  }
+ ],
+ "portfolio_labels": [
+  "BTC 1時間足 5/26 損1.0% 利2.0% 売あり",
+  "LTC 1時間足 9/40 損1.0% 利6.0% 売あり",
+  "LINK 1時間足 12/20 損1.0% 利4.0% 売あり"
+ ]
 }
