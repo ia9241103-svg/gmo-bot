@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timedelta
 
 from market_context import gather as gather_market, decide_regime
+from gmo_fx_bot import rsi_series, atr_pct_series, sma_series_list, passes_filters, FILTER_KEYS
 from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify, portfolio, STRAT_KEYS, account_check
 
 DAYS = 90
@@ -44,6 +45,19 @@ LIMIT_WAIT_HOURS = 2      # 指値を待つ時間（ボットの limit_wait_runs
 LIMIT_AWAY_PCT = 0.7
 INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
 _SMA = {}
+_IND = {}
+
+
+def indicators(c, trend_ma):
+    key = (id(c), trend_ma)
+    if key not in _IND:
+        closes = [x[4] for x in c]
+        _IND[key] = {"ma": sma_series_list(closes, int(trend_ma)) if trend_ma else [],
+                     "rsi": _IND.get((id(c), "rsi")) or rsi_series(closes),
+                     "atr": _IND.get((id(c), "atr")) or atr_pct_series([x[2] for x in c], [x[3] for x in c], closes),
+                     "closes": closes}
+        _IND[(id(c), "rsi")], _IND[(id(c), "atr")] = _IND[key]["rsi"], _IND[key]["atr"]
+    return _IND[key]
 
 
 def sma_series(c, n):
@@ -119,11 +133,18 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
             else:
                 pos["peak"] = max(pos["peak"], h) if sgn == 1 else min(pos["peak"], l)
         sig = None
-        if F[i - 1] is not None and S[i - 1] is not None:
-            if F[i - 1] <= S[i - 1] and F[i] > S[i]:
+        j = i - 1 if p.get("confirm") else i   # confirm: 1本前のクロスを、今も同じ向きなら採用
+        if j >= 1 and F[j - 1] is not None and S[j - 1] is not None:
+            if F[j - 1] <= S[j - 1] and F[j] > S[j]:
                 sig = "BUY"
-            elif F[i - 1] >= S[i - 1] and F[i] < S[i]:
+            elif F[j - 1] >= S[j - 1] and F[j] < S[j]:
                 sig = "SELL"
+            if sig and p.get("confirm") and not ((sig == "BUY" and F[i] > S[i]) or (sig == "SELL" and F[i] < S[i])):
+                sig = None
+        if sig and any(p.get(k) for k in ("trend_ma", "rsi_max", "atr_min")):
+            ind = indicators(c, p.get("trend_ma") or 0)
+            if not passes_filters(sig, i, ind["closes"], p, ind):
+                sig = None
         if sig:
             if pend and pend["side"] != sig:
                 pend = None
@@ -212,6 +233,7 @@ def normalize(p, usable):
              "allow_short": bool(p.get("allow_short", True)),
              "trail_pct": snap(p.get("trail_pct", 0), PARAMS["trail_pct"]),
              "entry_order": p.get("entry_order") if p.get("entry_order") in ("limit", "market") else "limit"}
+        q.update({k: v for k, v in (load_config().get("rule_filters", {}).get(q["symbol"], {})).items()})
     except Exception:
         return None
     if q["symbol"] not in usable or q["fast_period"] >= q["slow_period"] or q["take_profit_pct"] < q["stop_loss_pct"]:
@@ -362,12 +384,13 @@ def main():
         k = split_index(c)
         return simulate(c, p, notional, spreads[p["symbol"]], 0, k), simulate(c, p, notional, spreads[p["symbol"]], k)
 
+    rule_f = cfg.get("rule_filters", {})   # Hydrogenとの会議で採用したルールの追加条件（銘柄ごと）
     # 銘柄ごとに、学習で上位の設定を検証期間で確かめ、一番良いものを選ぶ
     per_symbol, tested = {}, 0
     for sym in usable:
         res = []
         for combo in itertools.product(*PARAMS.values()):
-            p = {"symbol": sym, **dict(zip(PARAMS, combo))}
+            p = {"symbol": sym, **dict(zip(PARAMS, combo)), **rule_f.get(sym, {})}
             if (sym, p["interval"]) not in data or p["fast_period"] >= p["slow_period"] or p["take_profit_pct"] < p["stop_loss_pct"]:
                 continue
             c = data[(sym, p["interval"])]

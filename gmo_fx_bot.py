@@ -331,6 +331,71 @@ def crossover_signal(closes, fast, slow):
     return None
 
 
+# ----------------------------------------------------------------------------
+# ルールの改良部品（Hydrogen との話し合いで選ぶ）
+#   trend_ma : 0=なし / 200 など → 長期線より上でだけ買い、下でだけ売る
+#   rsi_max  : 0=なし / 70 など → RSI がこれより上なら買わない（100-これ より下なら売らない）
+#   atr_min  : 0=なし / 0.3 など → 値動きの幅(ATR14, %) がこれ未満の横ばいでは入らない
+#   confirm  : 0/1 → クロスした次の足でもまだ同じ向きなら入る
+# ----------------------------------------------------------------------------
+FILTER_KEYS = ("trend_ma", "rsi_max", "atr_min", "confirm")
+
+
+def rsi_series(closes, n=14):
+    out = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    gains = [max(0, closes[i] - closes[i - 1]) for i in range(1, n + 1)]
+    losses = [max(0, closes[i - 1] - closes[i]) for i in range(1, n + 1)]
+    ag, al = sum(gains) / n, sum(losses) / n
+    for i in range(n, len(closes)):
+        if i > n:
+            d = closes[i] - closes[i - 1]
+            ag = (ag * (n - 1) + max(0, d)) / n
+            al = (al * (n - 1) + max(0, -d)) / n
+        out[i] = 100 - 100 / (1 + ag / al) if al > 0 else 100.0
+    return out
+
+
+def atr_pct_series(highs, lows, closes, n=14):
+    out = [None] * len(closes)
+    trs = []
+    for i in range(len(closes)):
+        tr = highs[i] - lows[i] if i == 0 else max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        trs.append(tr)
+        if i >= n - 1:
+            out[i] = sum(trs[i - n + 1: i + 1]) / n / closes[i] * 100
+    return out
+
+
+def sma_series_list(closes, n):
+    out, run = [None] * len(closes), 0.0
+    for i, x in enumerate(closes):
+        run += x
+        if i >= n:
+            run -= closes[i - n]
+        if i >= n - 1:
+            out[i] = run / n
+    return out
+
+
+def passes_filters(sig, i, closes, f, ind):
+    """ind: {"ma": [...], "rsi": [...], "atr": [...]}（同じ長さ）。i はシグナルの足"""
+    if f.get("trend_ma"):
+        m = ind["ma"][i]
+        if m is None or (sig == "BUY" and closes[i] <= m) or (sig == "SELL" and closes[i] >= m):
+            return False
+    if f.get("rsi_max"):
+        r = ind["rsi"][i]
+        if r is not None and ((sig == "BUY" and r > f["rsi_max"]) or (sig == "SELL" and r < 100 - f["rsi_max"])):
+            return False
+    if f.get("atr_min"):
+        a = ind["atr"][i]
+        if a is not None and a < f["atr_min"]:
+            return False
+    return True
+
+
 def pnl_jpy(side, entry, exit_price, size):
     return (exit_price - entry) * size if side == "BUY" else (entry - exit_price) * size
 
@@ -694,7 +759,9 @@ class Bot:
             self.half_spread = (float(t["ask"]) - float(t["bid"])) / 2
         except Exception:
             self.half_spread = 0
-        candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
+        need = max(self.cfg["slow_period"], int(self.cfg.get("trend_ma") or 0), 20) + 5
+        hours = {"1min": 1 / 60, "5min": 1 / 12, "10min": 1 / 6, "15min": 0.25, "30min": 0.5, "1hour": 1}.get(self.cfg["interval"], 1)
+        candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"], days=max(3, int(need * hours / 24) + 2))
         now_ms = int(time.time() * 1000)
         if self.pending and not self.position:
             self.check_pending(candles, price, now_ms)
@@ -751,15 +818,26 @@ class Bot:
         new_idx = [i for i, c in enumerate(closed) if prev_seen is None or int(c["openTime"]) > prev_seen]
         if prev_seen is None:
             new_idx = new_idx[-1:]
-        sig = None
+        fl = {k: self.cfg.get(k, 0) for k in FILTER_KEYS}
+        aligned = lambda sg, i: (lambda f_, s_: f_ is not None and s_ is not None and ((sg == "BUY" and f_ > s_) or (sg == "SELL" and f_ < s_)))(sma(closes[: i + 1], fp), sma(closes[: i + 1], sp))
+        sig, sig_i = None, None
         for i in new_idx:
-            s_ = crossover_signal(closes[: i + 1], fp, sp)
+            if fl.get("confirm"):   # クロスした次の足でも同じ向きなら入る
+                s_ = crossover_signal(closes[:i], fp, sp) if i >= 1 else None
+                s_ = s_ if s_ and aligned(s_, i) else None
+            else:
+                s_ = crossover_signal(closes[: i + 1], fp, sp)
             if s_:
-                sig = s_
-        if sig and len(new_idx) > 1:
-            # 途中で起きたクロスは、今もその向きが続いている時だけ使う
-            f_now, s_now = sma(closes, fp), sma(closes, sp)
-            if f_now is None or s_now is None or (sig == "BUY" and f_now <= s_now) or (sig == "SELL" and f_now >= s_now):
+                sig, sig_i = s_, i
+        if sig and sig_i != len(closes) - 1 and not aligned(sig, len(closes) - 1):
+            sig = None   # 途中で起きたサインは、今もその向きが続いている時だけ使う
+        if sig and any(fl.get(k) for k in ("trend_ma", "rsi_max", "atr_min")):
+            hs = [float(c["high"]) for c in closed]
+            ls = [float(c["low"]) for c in closed]
+            ind = {"ma": sma_series_list(closes, int(fl["trend_ma"])) if fl.get("trend_ma") else [],
+                   "rsi": rsi_series(closes), "atr": atr_pct_series(hs, ls, closes)}
+            if not passes_filters(sig, sig_i, closes, fl, ind):
+                log(f"{self.cfg['symbol']} {sig}サインはルールの追加条件で見送り")
                 sig = None
         pos_txt = f"{self.position['side']} @ {self.position['price']:,.0f}" if self.position else "なし"
         log(f"価格 {price:,.0f} / シグナル {sig or '-'} / 建玉 {pos_txt} / 本日損益 {self.day_pnl:+,.0f}円")
@@ -800,13 +878,15 @@ class Bot:
 # 1回だけ実行（GitHub Actions など、定期的に起動される環境用）
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
-STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct", "entry_order")
+STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct", "entry_order",
+              "trend_ma", "rsi_max", "atr_min", "confirm")
 
 
 def portfolio(cfg):
     """同時に動かす銘柄と、それぞれの設定の一覧"""
     pf = cfg.get("portfolio") or [{k: cfg.get(k) for k in STRAT_KEYS}]
-    return [{**cfg, "trail_pct": 0.0, "entry_order": cfg.get("entry_order", "limit"), **p} for p in pf]
+    return [{**cfg, "trail_pct": 0.0, "entry_order": cfg.get("entry_order", "limit"),
+             "trend_ma": 0, "rsi_max": 0, "atr_min": 0, "confirm": 0, **p} for p in pf]
 
 
 def run_once(cfg, client):

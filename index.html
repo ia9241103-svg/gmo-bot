@@ -158,6 +158,11 @@ details[open] summary::before{content:"－ "}
 .rule i{font-style:normal;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;font-size:12px;font-weight:600;background:#17150f;color:var(--gold);border:1px solid rgba(201,165,90,.35)}
 .fig{position:relative;min-height:220px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 .empty{color:var(--dim);font-size:13px;padding:18px 4px;text-align:center}
+.talk{display:grid;gap:8px;margin-top:8px}
+.bub{padding:10px 12px;border-radius:12px;font-size:13.5px;line-height:1.7;max-width:92%}
+.bub.h{background:#16140f;border:1px solid rgba(201,165,90,.3);justify-self:start}
+.bub.v{background:#121418;border:1px solid var(--line);justify-self:end}
+.bub small{display:block;font-size:11px;color:var(--dim);margin-bottom:2px}
 .foot{margin-top:22px;font-size:11px;color:var(--dim);line-height:1.7;text-align:center}
 </style>
 <div class="tabs" role="tablist" id="tabs">
@@ -168,7 +173,7 @@ details[open] summary::before{content:"－ "}
 </div>
 <div class="pane on" id="p-log"><div class="list" id="log"></div></div>
 <div class="pane" id="p-ai"><div id="ai"></div></div>
-<div class="pane" id="p-rules"><section class="card sec"><h3>売買のルール</h3><div id="rules"></div></section></div>
+<div class="pane" id="p-rules"><section class="card sec"><h3>売買のルール</h3><div id="rules"></div></section><div id="talk"></div></div>
 <div class="pane" id="p-eq"><section class="card sec"><h3>資金の推移</h3><div class="fig"><svg id="eq" role="img" aria-label="資金の推移"></svg></div></section></div>
 
 <p class="foot">損益は概算です（手数料・レバレッジ手数料は含みません）。<br>画面は1分ごと、価格は10秒ごとに自動で更新されます。</p>
@@ -298,6 +303,13 @@ function render(D) {
     ...(C.trail_pct ? [["追", `含み益が<b>+${C.trail_pct}%</b>を超えたら、損切りを後ろからついていくように引き上げ`]] : []),
     ["利", `建値から<b>+${C.take_profit_pct}%で利確</b>`],
     ["守", `1回 約${yen(C.notional_jpy || 0)}分・同じ向きは${C.max_same_side || 3}つまで・1日の損失 ${yen(C.daily_max_loss_jpy)} で停止・暴落時は嵐モード`]];
+  const RT = D.rules_talk, flab = f => { const p = []; if (f.trend_ma) p.push(`長期${f.trend_ma}本線の向きに合わせる`); if (f.rsi_max) p.push(`RSI${f.rsi_max}超は買わない`); if (f.atr_min) p.push(`値幅${f.atr_min}%未満は休む`); if (f.confirm) p.push("1本待って確認"); return p.join("・"); };
+  if (C.trend_ma || C.rsi_max || C.atr_min || C.confirm) R2.splice(2, 0, ["加", `Hydrogenとの会議で追加した条件：<b>${esc(flab(C))}</b>`]);
+  $("talk").innerHTML = RT ? `<section class="card sec"><h3>Hydrogenとのルール改良会議 <span class="lbl" style="font-weight:400">${esc(RT.run_at)}</span></h3>
+    <p style="font-size:14px">${Object.keys(RT.adopted || {}).length ? "採用：" + Object.entries(RT.adopted).map(([k, v]) => `<b>${esc(sym(k))}</b> ${esc(v.label)}`).join(" / ") : "今のルールより確実に良い案はなかったので、ルールは変えていません"}</p>
+    <details><summary>話し合いの記録</summary><div class="talk">${(RT.log || []).map(l => l.speaker === "Hydrogen"
+      ? `<div class="bub h"><small>🤖 Hydrogen・${l.round}回目</small>${esc(l.text)}</div>`
+      : `<div class="bub v"><small>🔍 検証・${l.round}回目</small>${esc(l.text)}${(l.items || []).map(x => `<br><span class="${x.better_both ? "pos" : "lbl"}">${x.better_both ? "◎" : "×"} ${esc(sym(x.symbol))}：${esc(flab(x.filters) || "条件なし")}（${x.trades}回）</span>`).join("")}</div>`).join("")}</div></details></section>` : "";
   $("rules").innerHTML = R2.map(([t, x]) => `<div class="rule"><i>${t}</i><span>${x}</span></div>`).join("");
 
   /* 資金推移 */
@@ -517,6 +529,7 @@ async function load() {
     try { const r = await fetch("trades.csv" + q, {cache: "no-store"}); d.trades = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.trades = []; }
     try { const r = await fetch("optimize_report.json" + q, {cache: "no-store"}); d.opt = r.ok ? await r.json() : null; } catch (e) { d.opt = null; }
     try { const r = await fetch("changes.csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
+    try { const r = await fetch("rules_discussion.json" + q, {cache: "no-store"}); d.rules_talk = r.ok ? await r.json() : null; } catch (e) { d.rules_talk = null; }
     window._last = d;
     const first = !window._loadedOnce; window._loadedOnce = true;
     renderSel(); if (first) { livePrice(); liveCandles(); }

@@ -1,0 +1,33 @@
+name: Hydrogenとのルール改良会議
+
+on:
+  schedule:
+    - cron: "17 19 * * 6"   # 毎週日曜 4:17（日本時間）。毎朝の分析の前
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gmo-fx-bot
+  cancel-in-progress: false
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hydrogenと話し合ってルールを検証・改良
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 rules_lab.py
+      - name: 結果を保存
+        run: |
+          git config user.name "gmo-bot"
+          git config user.email "gmo-bot@users.noreply.github.com"
+          git add config.json rules_discussion.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -q -m "ルール改良会議"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
