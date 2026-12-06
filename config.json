@@ -1,15 +1,16 @@
 {
   "symbol": "BTC_JPY",
-  "size": 0.01,
+  "size": 0.1,
   "interval": "1hour",
   "fast_period": 5,
   "slow_period": 26,
   "allow_short": true,
   "stop_loss_pct": 1.0,
   "take_profit_pct": 2.0,
-  "daily_max_loss_jpy": 10000,
+  "daily_max_loss_jpy": 30000,
   "poll_seconds": 15,
   "dry_run": true,
   "log_csv": "trades.csv",
-  "ntfy_topic": ""
+  "ntfy_topic": "",
+  "virtual_capital_jpy": 1000000
 }

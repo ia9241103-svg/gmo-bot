@@ -4,6 +4,13 @@ on:
   schedule:
     - cron: "17 15 * * 6"   # 毎週日曜 0:17（日本時間）
   workflow_dispatch:
+    inputs:
+      intervals:
+        description: "試す足（カンマ区切り）"
+        default: "15min,1hour"
+      report_only:
+        description: "1なら設定は変えずに結果だけ出す"
+        default: "0"
 
 permissions:
   contents: write
@@ -21,6 +28,8 @@ jobs:
       - name: 過去90日で設定を検証・調整
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          OPT_INTERVALS: ${{ github.event.inputs.intervals || '15min,1hour' }}
+          OPT_REPORT_ONLY: ${{ github.event.inputs.report_only || '0' }}
         run: python3 optimize.py
       - name: 結果を保存
         run: |

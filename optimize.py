@@ -44,7 +44,7 @@ LEV_FEE_PCT_PER_DAY = 0.04  # レバレッジ手数料（%/日）
 MIN_TRADES = 6             # 学習期間でこれ未満の取引しかない設定は信用しない
 
 GRID = {
-    "interval": ["15min", "1hour"],
+    "interval": os.environ.get("OPT_INTERVALS", "15min,1hour").split(","),
     "fast_period": [5, 9, 12],
     "slow_period": [20, 26, 40],
     "stop_loss_pct": [1.0, 2.0, 3.0],
@@ -170,7 +170,7 @@ def main():
         top.append((p, tr, te))
     best = max(top, key=lambda x: score(x[2])) if top else None
 
-    adopt = bool(best) and best[2]["pnl"] > 0 and score(best[2]) > score(cur_test) and best[0] != current
+    adopt = os.environ.get("OPT_REPORT_ONLY") != "1" and bool(best) and best[2]["pnl"] > 0 and score(best[2]) > score(cur_test) and best[0] != current
     report = {
         "run_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
         "days": DAYS, "test_days": TEST_DAYS, "spread_pct": SPREAD_PCT,
