@@ -36,7 +36,12 @@ def clean_filters(f):
 
 
 def ask(prompt):
-    return gemini_call(prompt, timeout=120)
+    """混雑で返事がない時は空の返事にして、会議はそこまでの結果で続ける"""
+    try:
+        return gemini_call(prompt, timeout=120) or {}
+    except Exception as ex:
+        print(f"Hydrogenから返事がありませんでした: {ex!r}", flush=True)
+        return {"_failed": True}
 
 
 def main():
@@ -105,6 +110,10 @@ def main():
              "過去への合わせすぎを避け、理由を一言そえてください。\n"
              "出力はJSONのみ: {\"thoughts\": \"日本語200字以内の考え\", \"proposals\": [{\"symbol\": \"BTC_JPY\", \"filters\": {\"trend_ma\": 200, \"rsi_max\": 0, \"atr_min\": 0, \"confirm\": 0}, \"reason\": \"...\"}]}\n\n"
              + json.dumps(intro, ensure_ascii=False))
+    if r1.get("_failed"):
+        print("Hydrogenが混雑していて会議を始められませんでした。来週もう一度行います")
+        notify(cfg, "🧪 ルール改良会議: Hydrogenが混雑していて今回はできませんでした（ルールは変えていません）")
+        return
     log.append({"speaker": "Hydrogen", "round": 1, "text": r1.get("thoughts", "")})
     res1 = run_round(r1.get("proposals"), 1)
     log.append({"speaker": "検証", "round": 1, "text": f"{len(res1)}案を検証。両方の期間で今より良かったのは{sum(r['better_both'] for r in res1)}案",
@@ -114,7 +123,7 @@ def main():
     r2 = ask("さきほどの案を過去データで検証した結果です（better_both=学習・検証の両方で今より良い）。結果を踏まえて、良かった方向を伸ばし、"
              "ダメだった方向はやめて、練り直した案を最大6つ出してください。出力形式は前回と同じJSONのみ。\n\n"
              + json.dumps({"baseline": base, "results": log[-1]["items"], "menu": MENU}, ensure_ascii=False))
-    log.append({"speaker": "Hydrogen", "round": 2, "text": r2.get("thoughts", "")})
+    log.append({"speaker": "Hydrogen", "round": 2, "text": r2.get("thoughts", "") if not r2.get("_failed") else "（混雑で返事がありませんでした。1回目の結果だけで判断します）"})
     res2 = run_round(r2.get("proposals"), 2)
     log.append({"speaker": "検証", "round": 2, "text": f"{len(res2)}案を検証。両方の期間で今より良かったのは{sum(r['better_both'] for r in res2)}案",
                 "items": [{"symbol": r["symbol"], "filters": r["filters"], "train": r["train"]["pnl"], "test": r["test"]["pnl"],
@@ -138,7 +147,7 @@ def main():
              + json.dumps({"baseline": {k: {"train": v["train"]["pnl"], "test": v["test"]["pnl"]} for k, v in base.items()},
                            "adopted": {k: {"filters": v["filters"], "train": v["train"]["pnl"], "test": v["test"]["pnl"]} for k, v in adopted.items()},
                            "all_results": [x for l in log if l["speaker"] == "検証" for x in l["items"]]}, ensure_ascii=False))
-    log.append({"speaker": "Hydrogen", "round": 3, "text": r3.get("conclusion", "")})
+    log.append({"speaker": "Hydrogen", "round": 3, "text": r3.get("conclusion", "") if not r3.get("_failed") else "（混雑で返事がありませんでした）"})
 
     report_only = os.environ.get("OPT_REPORT_ONLY") == "1"
     if adopted and not report_only:
