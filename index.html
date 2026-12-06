@@ -176,7 +176,7 @@ details[open] summary::before{content:"－ "}
 <div class="pane" id="p-rules"><section class="card sec"><h3>売買のルール</h3><div id="rules"></div></section><div id="talk"></div></div>
 <div class="pane" id="p-eq"><section class="card sec"><h3>資金の推移</h3><div class="fig"><svg id="eq" role="img" aria-label="資金の推移"></svg></div></section></div>
 
-<p class="foot">損益は概算です（手数料・レバレッジ手数料は含みません）。<br>画面は1分ごと、価格は10秒ごとに自動で更新されます。</p>
+<p class="foot">損益は概算です（手数料・レバレッジ手数料は含みません）。<br>価格・ポジションの損益・チャートはリアルタイムで動きます（約定や売買の記録は1分ごとに確認）。</p>
 </div>
 
 <script>
@@ -225,10 +225,12 @@ function render(D) {
 
   /* 総資産 */
   const cap = C.virtual_capital_jpy;
-  const eqNow = live && D.margin ? Number(D.margin.actualProfitLoss) : cap + D.total_pnl + (D.upnl_all ?? upnl);
+  const uAll = D.upnl_all ?? upnl;
+  const eqNow = live && D.margin ? Number(D.margin.actualProfitLoss) + (uAll - (D.upnl_snap ?? uAll)) : cap + D.total_pnl + uAll;
   $("heroLbl").textContent = live ? "時価評価総額" : "仮想資金";
   $("equity").innerHTML = Math.round(eqNow).toLocaleString("ja-JP") + "<small>円</small>";
   $("equitySub").innerHTML = live ? "" : `元手 ${yen(cap)} から <span class="${cls(eqNow - cap)}">${yen(eqNow - cap, 1)}（${((eqNow - cap) / cap * 100).toFixed(2)}%）</span>`;
+  if (D.n_pos) $("equitySub").innerHTML += `<br>うち含み損益（${D.n_pos}銘柄）<span class="${cls(uAll)}">${yen(uAll, 1)}</span>${window._liveOK ? ' <span class="lbl" style="display:inline">リアルタイム</span>' : ""}`;
   const tr = D.trades || [];
   const pnls = tr.filter(t => t.action === "CLOSE" && t.pnl_jpy !== "").map(t => Number(t.pnl_jpy));
   const wins = pnls.filter(x => x > 0).length;
@@ -259,6 +261,7 @@ function render(D) {
       <div><span>現在値</span><b class="num">${pxf(price)}</b></div>
       <div><span>${trailing ? "損切り（追従中）" : "損切り"}</span><b class="num neg">${pxf(sl)}</b></div>
       <div><span>利確</span><b class="num pos">${pxf(tp)}</b></div></div>
+      ${(pos.side === "BUY" ? price <= sl : price >= sl) ? '<div class="note" style="margin-top:8px">損切りラインに届いています。次にボットが動いたときに決済されます</div>' : (pos.side === "BUY" ? price >= tp : price <= tp) ? '<div class="note" style="margin-top:8px">利確ラインに届いています。次にボットが動いたときに決済されます</div>' : ""}
       <div class="meter"><span style="width:${at}%;background:${upnl >= 0 ? "var(--pos)" : "var(--neg)"}"></span></div>
       <div class="mlab"><span>損切り</span><span>利確</span></div>`;
   } else if (D.pending) {
@@ -489,9 +492,11 @@ function renderSel() {
   if (d.bots) {
     const list = d.bots, sel = list.find(b => b.symbol === window._selSym) || list[0];
     window._selSym = sel.symbol;
-    const un = b => b.position && b.price ? (b.position.side === "BUY" ? b.price - b.position.price : b.position.price - b.price) * b.position.size : 0;
+    const unAt = (b, px) => b.position && px ? (b.position.side === "BUY" ? px - b.position.price : b.position.price - px) * b.position.size : 0;
+    const un = b => unAt(b, livePx[b.symbol] || b.price);
     const sx = { ...sel, candles: mergeK(sel.candles || [], liveKl[sel.symbol + "|1hour"]), candles_15m: mergeK(sel.candles_15m || [], liveKl[sel.symbol + "|15min"]), price: livePx[sel.symbol] || sel.price };
-    D = { ...d, ...sx, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0) };
+    D = { ...d, ...sx, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0), upnl_snap: list.reduce((a, b) => a + unAt(b, b.price), 0), n_pos: list.filter(b => b.position).length };
+    wsSync();
     $("coins").innerHTML = list.map(b => { const u = un(b); return `<button role="tab" data-s="${esc(b.symbol)}" aria-pressed="${b.symbol === sel.symbol}">${esc(sym(b.symbol))}<small>${b.position ? `${b.position.side === "BUY" ? "買い" : "売り"} <span class="${cls(u)}">${yen(u, 1)}</span>` : b.pending ? "指値待ち" : b.closing_only ? "決済待ち" : "待機中"}</small></button>`; }).join("");
   }
   try { render(D); } catch (e) { console.error(e); $("err").innerHTML = '<div class="note" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
@@ -512,9 +517,16 @@ const baseFor = (sym, itv) => { const b = ((window._last || {}).bots || []).find
 function wsSend(o) { LIVE.q.push(JSON.stringify(o)); if (!LIVE.qt) wsPump(); }
 function wsPump() { LIVE.qt = null; if (!LIVE.q.length || !LIVE.ws || LIVE.ws.readyState !== 1) return;
   LIVE.ws.send(LIVE.q.shift()); if (LIVE.q.length) LIVE.qt = setTimeout(wsPump, 1100); }  /* GMOは1秒に1回まで */
-function wsSub(sym) { if (LIVE.sym === sym) return;
-  if (LIVE.sym) ["ticker", "trades"].forEach(ch => wsSend({ command: "unsubscribe", channel: ch, symbol: LIVE.sym }));
-  LIVE.sym = sym; ["ticker", "trades"].forEach(ch => wsSend({ command: "subscribe", channel: ch, symbol: sym })); }
+function wsSync() {
+  if (!LIVE.ws || LIVE.ws.readyState !== 1) return;
+  const want = new Set([window._sym, ...(((window._last || {}).bots) || []).filter(b => b.position).map(b => b.symbol)].filter(Boolean));
+  LIVE.tick = LIVE.tick || new Set();
+  for (const x of [...LIVE.tick]) if (!want.has(x)) { wsSend({ command: "unsubscribe", channel: "ticker", symbol: x }); LIVE.tick.delete(x); }
+  for (const x of want) if (!LIVE.tick.has(x)) { wsSend({ command: "subscribe", channel: "ticker", symbol: x }); LIVE.tick.add(x); }
+  if (window._sym && LIVE.sym !== window._sym) {
+    if (LIVE.sym) wsSend({ command: "unsubscribe", channel: "trades", symbol: LIVE.sym });
+    LIVE.sym = window._sym; wsSend({ command: "subscribe", channel: "trades", symbol: LIVE.sym }); }
+}
 function wsRedraw() { if (LIVE.pend) return; LIVE.pend = true; setTimeout(() => { LIVE.pend = false; renderSel(); }, 500); }
 function onTrade(m) {
   const sym = m.symbol, ms = Date.parse(m.timestamp), p = Number(m.price), v = Number(m.size) / 2;  /* 1約定が売り買い両側で2回届くので半分 */
@@ -534,8 +546,8 @@ function onTrade(m) {
 function wsOpen() {
   if (document.hidden || (LIVE.ws && LIVE.ws.readyState <= 1)) return;
   let w; try { w = new WebSocket("wss://api.coin.z.com/ws/public/v1"); } catch (e) { return; }
-  LIVE.ws = w; LIVE.q = []; const want = LIVE.sym || window._sym; LIVE.sym = null;
-  w.onopen = () => { LIVE.retry = 0; if (want) wsSub(want); };
+  LIVE.ws = w; LIVE.q = []; LIVE.sym = null; LIVE.tick = new Set();
+  w.onopen = () => { LIVE.retry = 0; wsSync(); };
   w.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.channel === "trades") onTrade(m);
     else if (m.channel === "ticker" && m.symbol) { (window._liveBA = window._liveBA || {})[m.symbol] = { bid: Number(m.bid), ask: Number(m.ask) };
@@ -545,7 +557,7 @@ function wsOpen() {
   w.onerror = () => {};
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (LIVE.ws) { const w = LIVE.ws; LIVE.ws = null; w.close(); } } else wsOpen(); });
-function livePrice() { if (window._sym) { if (LIVE.ws && LIVE.ws.readyState === 1) wsSub(window._sym); else wsOpen(); } }
+function livePrice() { if (LIVE.ws && LIVE.ws.readyState === 1) wsSync(); else wsOpen(); }
 window.liveCandles = () => {};
 function liveCandles() {}
 async function load() {
