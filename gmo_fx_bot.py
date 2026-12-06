@@ -558,7 +558,7 @@ def write_dashboard(cfg, state, margin):
 
     L = []
     L.append(f"# {'💰 本番取引中' if live else '🧪 仮想取引中'}　{cfg['symbol'].replace('_', '/')}")
-    L.append(f"更新: **{now}**（約24分ごとに自動更新）")
+    L.append(f"更新: **{now}**（約5分ごとに自動更新）")
     if state.get("last_error"):
         L.append(f"\n> ⚠️ **エラー**: {state['last_error']}")
     L.append("")
