@@ -197,11 +197,11 @@ if (pos) {
     <div class="meter"><span style="left:0;width:${at}%;background:${upnl >= 0 ? "var(--up)" : "var(--dn)"}"></span></div>
     <div class="lbl" style="display:flex;justify-content:space-between"><span>損切り</span><span>利確</span></div>`;
 } else {
-  $("pos").innerHTML = `<p style="margin:0 0 6px;font-size:17px">ノーポジション</p><p class="lbl" style="margin:0">次の売買サインを待っています。サインが出ると ${C.size} BTC で${C.allow_short ? "買い・売りの両方から" : "買いから"}入ります。</p>`;
+  $("pos").innerHTML = D.pending ? `<p style="margin:0 0 6px;font-size:17px">指値で注文中（約定待ち）</p><div class="rows"><div><span class="lbl">注文</span><b class="${D.pending.side === "BUY" ? "up" : "dn"}">${D.pending.side === "BUY" ? "買い" : "売り"} ${D.pending.size}</b></div><div><span class="lbl">指値</span><span class="num">${pxf(D.pending.price)}円</span></div><div><span class="lbl">今の価格</span><span class="num">${pxf(price)}円</span></div></div><p class="lbl" style="margin:6px 0 0">約定しないまま${(C.limit_wait_runs || 2)}回たつか、価格が離れすぎたら見送ります。</p>` : `<p style="margin:0 0 6px;font-size:17px">ノーポジション</p><p class="lbl" style="margin:0">次の売買サインを待っています。サインが出ると ${C.size} BTC で${C.allow_short ? "買い・売りの両方から" : "買いから"}入ります。</p>`;
 }
 
 const R = [
-  ["買", "var(--up)", `${C.fast_period}本線が${C.slow_period}本線を<b>下から上に抜けたら買い</b>`],
+  ["買", "var(--up)", `${C.fast_period}本線が${C.slow_period}本線を<b>下から上に抜けたら買い</b>（${C.entry_order === "market" ? "成行" : "板を見て指値"}）`],
   ["売", "var(--dn)", C.allow_short ? `<b>上から下に抜けたら売り</b>（買い持ちなら決済して売り）` : `上から下に抜けたら買いを決済（売りからは入らない）`],
   ["損", "var(--dn)", `建値から<b>−${C.stop_loss_pct}%で損切り</b>（${live ? "取引所に逆指値を置くので24時間有効" : "本番では取引所に逆指値を置き24時間有効"}）`],
   ...(C.trail_pct ? [["追", "var(--ice)", `含み益が<b>+${C.trail_pct}%</b>を超えたら、一番有利な価格から${C.trail_pct}%の位置まで損切りを引き上げる`]] : []),
@@ -350,7 +350,7 @@ function renderSel() {
     const sx = { ...sel, candles: mergeK(sel.candles || [], liveKl[sel.symbol + "|1hour"]), candles_15m: mergeK(sel.candles_15m || [], liveKl[sel.symbol + "|15min"]), price: livePx[sel.symbol] || sel.price };
     D = { ...d, ...sx, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0) };
     const el = document.getElementById("coins");
-    el.innerHTML = list.map(b => { const u = un(b); return `<button data-s="${esc(b.symbol)}" aria-pressed="${b.symbol === sel.symbol}">${esc(b.symbol.replace("_JPY", ""))}${b.closing_only ? " ・決済待ち" : ""}<small>${b.position ? `${b.position.side === "BUY" ? "買い" : "売り"} <span class="${u >= 0 ? "up" : "dn"}">${u >= 0 ? "+" : "−"}${Math.round(Math.abs(u)).toLocaleString("ja-JP")}円</span>` : "待機中"}</small></button>`; }).join("");
+    el.innerHTML = list.map(b => { const u = un(b); return `<button data-s="${esc(b.symbol)}" aria-pressed="${b.symbol === sel.symbol}">${esc(b.symbol.replace("_JPY", ""))}${b.closing_only ? " ・決済待ち" : ""}<small>${b.position ? `${b.position.side === "BUY" ? "買い" : "売り"} <span class="${u >= 0 ? "up" : "dn"}">${u >= 0 ? "+" : "−"}${Math.round(Math.abs(u)).toLocaleString("ja-JP")}円</span>` : b.pending ? "指値待ち" : "待機中"}</small></button>`; }).join("");
   }
   render(D);
   const lv = document.getElementById("live"); if (lv) lv.textContent = window._liveOK ? "● ライブ（価格10秒・チャート30秒ごと）" : "";

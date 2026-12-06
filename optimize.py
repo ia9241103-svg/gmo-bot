@@ -37,7 +37,10 @@ PARAMS = {
     "take_profit_pct": [1.5, 2.0, 3.0, 4.0, 6.0],
     "allow_short": [True, False],
     "trail_pct": [0.0, 1.0, 2.0],
+    "entry_order": ["limit", "market"],
 }
+LIMIT_WAIT_HOURS = 2      # 指値を待つ時間（ボットの limit_wait_runs × 約1時間）
+LIMIT_AWAY_PCT = 0.7
 INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
 _SMA = {}
 
@@ -76,16 +79,26 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
     end = len(c) if end is None else end
     F, S = sma_series(c, p["fast_period"]), sma_series(c, p["slow_period"])
     hours = INTERVAL_H[p["interval"]]
-    pos, pnls = None, []
+    limit = p.get("entry_order", "market") == "limit"
+    wait_bars = max(1, round(LIMIT_WAIT_HOURS / hours))
+    pos, pend, pnls = None, None, []
 
     def exit_(px, bars):
         units = notional / pos["price"]
         gross = (px - pos["price"]) * units * (1 if pos["side"] == "BUY" else -1)
-        cost = notional * spread_pct / 100 + notional * LEV_FEE_PCT_PER_DAY / 100 * (bars * hours / 24)
+        sp = spread_pct / 2 if pos.get("maker") else spread_pct   # 指値で入ればスプレッドは出口の半分だけ
+        cost = notional * sp / 100 + notional * LEV_FEE_PCT_PER_DAY / 100 * (bars * hours / 24)
         pnls.append(gross - cost)
 
     for i in range(max(start, p["slow_period"] + 1), end):
         _, o, h, l, cl = c[i]
+        if pend:  # 約定待ちの指値: 指値を突き抜けたら約定、離れすぎ・待ちすぎは見送り
+            b = pend["side"] == "BUY"
+            if (l < pend["price"]) if b else (h > pend["price"]):
+                pos = {"side": pend["side"], "price": pend["price"], "i": i, "peak": pend["price"], "maker": True}
+                pend = None
+            elif ((h - pend["price"]) / pend["price"] * 100 >= LIMIT_AWAY_PCT if b else (pend["price"] - l) / pend["price"] * 100 >= LIMIT_AWAY_PCT) or i - pend["i"] >= wait_bars:
+                pend = None
         if pos:
             sgn = 1 if pos["side"] == "BUY" else -1
             sl = pos["price"] * (1 - sgn * p["stop_loss_pct"] / 100)
@@ -111,11 +124,17 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
             elif F[i - 1] >= S[i - 1] and F[i] < S[i]:
                 sig = "SELL"
         if sig:
+            if pend and pend["side"] != sig:
+                pend = None
             if pos and pos["side"] != sig:
                 exit_(cl, i - pos["i"])
                 pos = None
-            if not pos and (sig == "BUY" or p["allow_short"]):
-                pos = {"side": sig, "price": cl, "i": i, "peak": cl}
+            if not pos and not pend and (sig == "BUY" or p["allow_short"]):
+                if limit:   # 買い板の先頭あたり（終値から半スプレッド有利）に指値
+                    off = spread_pct / 200
+                    pend = {"side": sig, "price": cl * (1 - off) if sig == "BUY" else cl * (1 + off), "i": i}
+                else:
+                    pos = {"side": sig, "price": cl, "i": i, "peak": cl}
     if pos and end > 0:
         exit_(c[end - 1][4], end - 1 - pos["i"])
 
@@ -162,7 +181,8 @@ def label(p):
     return (f"{p['symbol'].replace('_JPY', '')} {'15分' if p['interval'] == '15min' else '1時間'}足 "
             f"{p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% "
             f"{'売あり' if p['allow_short'] else '買のみ'}"
-            + (f" トレール{p['trail_pct']}%" if p.get("trail_pct") else ""))
+            + (f" トレール{p['trail_pct']}%" if p.get("trail_pct") else "")
+            + (" 成行" if p.get("entry_order") == "market" else " 指値"))
 
 
 def main():
@@ -248,7 +268,7 @@ def main():
     for e in current_pf:   # ポジションを持っている銘柄は、入り方は変えず、出口（利確・トレーリング）だけ見直す
         if e["symbol"] not in holding:
             continue
-        e = {"trail_pct": 0.0, **e}
+        e = {"trail_pct": 0.0, "entry_order": "market", **e}
         base = test_of(e)
         best_e, best_s = e, score(base[1]) if base else None
         if base:

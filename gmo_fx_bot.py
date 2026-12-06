@@ -43,7 +43,10 @@ DEFAULT_CONFIG = {
     "allow_short": True,          # 売りから入るか
     "stop_loss_pct": 2.0,         # 損切り（建値から何%逆行で決済）
     "take_profit_pct": 4.0,       # 利確（建値から何%順行で決済）
-    "trail_pct": 0.0,             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
+    "trail_pct": 0.0,
+    "entry_order": "limit",       # 新規注文: "limit"=板を見て指値 / "market"=成行
+    "limit_wait_runs": 2,         # 指値が約定しない時、何回まで待つか
+    "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
     "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
     "poll_seconds": 60,           # 価格チェック間隔
     "dry_run": True,              # True: 注文を出さず記録だけ（最初は必ずTrue）
@@ -229,6 +232,15 @@ def book_fill(book, side, size):
         data = self.private("GET", "/v1/openPositions", {"symbol": symbol, "page": 1, "count": 100})
         return (data or {}).get("list", [])
 
+    def limit_order(self, symbol, side, size, price, tick="1"):
+        return self.private("POST", "/v1/order", body={
+            "symbol": symbol, "side": side, "executionType": "LIMIT",
+            "price": fmt_price(price, tick), "size": str(size)})
+
+    def cancel_open_orders(self, symbol):
+        """未約定の新規注文（指値）を取り消す"""
+        return self.private("POST", "/v1/cancelBulkOrder", body={"symbols": [symbol], "settleType": "OPEN"})
+
     def market_order(self, symbol, side, size):
         return self.private("POST", "/v1/order", body={
             "symbol": symbol, "side": side, "executionType": "MARKET", "size": str(size)})
@@ -344,6 +356,7 @@ class Bot:
         self.last_candles = []
         self.last_check_ms = None
         self.day_total = lambda: self.day_pnl   # 複数銘柄の時は合計に差し替える
+        self.pending = None   # 約定待ちの指値 {"side","size","price","runs","placed_ms","reason"}
 
     # --- 建玉の把握 ---
     def sync_position(self):
@@ -424,11 +437,106 @@ class Bot:
                                round(sl), round(pnl), "損切り(取引所)"])
 
     # --- 売買 ---
+    def limit_price(self, side, fallback):
+        """板を見て指値を決める: 買いは買い板の先頭より1目盛り上（売り板にはぶつけない）"""
+        tick = float(self.rule().get("tickSize", "1"))
+        try:
+            b = self.client.orderbook(self.cfg["symbol"])
+            bid, ask = float(b["bids"][0]["price"]), float(b["asks"][0]["price"])
+        except Exception as ex:
+            log(f"板の取得に失敗: {ex!r}")
+            hs = getattr(self, "half_spread", 0) or 0
+            bid, ask = fallback - hs, fallback + hs
+        if side == "BUY":
+            p_ = bid + tick if bid + tick < ask else bid
+        else:
+            p_ = ask - tick if ask - tick > bid else ask
+        return float(fmt_price(p_, self.rule().get("tickSize", "1")))
+
+    def place_entry(self, side, size, reason, price):
+        L = self.limit_price(side, price)
+        if not self.cfg["dry_run"]:
+            self.client.limit_order(self.cfg["symbol"], side, size, L, self.rule().get("tickSize", "1"))
+        self.pending = {"side": side, "size": size, "price": L, "runs": 0,
+                        "placed_ms": int(time.time() * 1000), "reason": reason}
+        sym = self.cfg["symbol"].replace("_JPY", "")
+        log(f"{sym} 指値で新規{side} {size} @ {px(L)}（{reason}）")
+        return L
+
+    def cancel_pending(self, why):
+        if not self.pending:
+            return
+        if not self.cfg["dry_run"]:
+            try:
+                self.client.cancel_open_orders(self.cfg["symbol"])
+            except GmoApiError as ex:
+                log(f"指値の取消に失敗: {ex}")
+        log(f"{self.cfg['symbol']} 指値を取り消し（{why}）")
+        self.pending = None
+
+    def on_filled(self, price, size, reason):
+        side = self.pending["side"]
+        self.pending = None
+        if self.cfg["dry_run"]:
+            self.position = {"side": side, "size": size, "price": price}
+        else:
+            self.sync_position()
+            if not self.position:
+                return
+            price, size = self.position["price"], self.position["size"]
+            self.ensure_stop()
+        self.position["peak"] = self.position["price"]
+        self.last_check_ms = int(time.time() * 1000)
+        sym = self.cfg["symbol"].replace("_JPY", "")
+        log(f"{sym} 約定 {side} {size} @ {px(price)}（{reason}・指値）")
+        notify(self.cfg, f"[{self.mode}] {sym} 新規{'買い' if side == 'BUY' else '売り'} {size} @ {px(price)}円（{reason}・指値）")
+        write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "OPEN", side, size, price, "", reason + "・指値"])
+
+    def check_pending(self, candles, price, now_ms):
+        """約定待ちの指値: 約定したか確認し、離れすぎ・待ちすぎなら取り消し、少し離れたら置き直す"""
+        pd = self.pending
+        if not pd:
+            return
+        buy = pd["side"] == "BUY"
+        tick = float(self.rule().get("tickSize", "1"))
+        if self.cfg["dry_run"]:
+            span = INTERVAL_MS.get(self.cfg["interval"], 3_600_000)
+            seen = [c for c in candles if int(c["openTime"]) + span > pd["placed_ms"]]
+            lo = min([float(c["low"]) for c in seen] + [price])
+            hi = max([float(c["high"]) for c in seen] + [price])
+            if (lo <= pd["price"] - tick) if buy else (hi >= pd["price"] + tick):  # 指値を突き抜けたら約定とみなす
+                return self.on_filled(pd["price"], pd["size"], pd["reason"])
+        else:
+            self.sync_position()
+            if self.position:
+                if any(o.get("settleType") == "OPEN" for o in self.client.active_orders(self.cfg["symbol"])):
+                    self.client.cancel_open_orders(self.cfg["symbol"])  # 一部だけ約定した残りは取り消す
+                return self.on_filled(self.position["price"], self.position["size"], pd["reason"])
+            if not any(o.get("settleType") == "OPEN" for o in self.client.active_orders(self.cfg["symbol"])):
+                log(f"{self.cfg['symbol']} 指値が見当たりません（取り消された可能性）")
+                self.pending = None
+                return
+        pd["runs"] += 1
+        away = (price / pd["price"] - 1) * 100 * (1 if buy else -1)
+        if away >= self.cfg.get("limit_away_pct", 0.7):
+            return self.cancel_pending(f"価格が{away:.2f}%離れたため見送り")
+        if pd["runs"] >= self.cfg.get("limit_wait_runs", 2):
+            return self.cancel_pending("約定しないまま時間切れ")
+        if away > 0.15:  # 少し離れたら板に合わせて置き直す
+            side, size, reason = pd["side"], pd["size"], pd["reason"]
+            runs = pd["runs"]
+            self.cancel_pending("置き直し")
+            self.place_entry(side, size, reason, price)
+            self.pending["runs"] = runs
+
     def open(self, side, price, reason):
         if self.day_total() <= -self.cfg["daily_max_loss_jpy"]:
             log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_total():,.0f}円）")
             return
         size = self.order_size(price)
+        if self.cfg.get("entry_order", "limit") == "limit":
+            self.place_entry(side, size, reason, price)
+            return
         if not self.cfg["dry_run"]:
             self.client.market_order(self.cfg["symbol"], side, size)
             time.sleep(2)
@@ -494,6 +602,8 @@ class Bot:
             self.half_spread = 0
         candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
         now_ms = int(time.time() * 1000)
+        if self.pending and not self.position:
+            self.check_pending(candles, price, now_ms)
 
         # 損切り・利確チェック
         if self.position:
@@ -542,9 +652,11 @@ class Bot:
         if not sig:
             return
 
+        if self.pending and self.pending["side"] != sig:
+            self.cancel_pending("逆のサインが出たため")
         if self.position and self.position["side"] != sig:
             self.close(price, "逆シグナル")
-        if not self.position and (sig == "BUY" or self.cfg["allow_short"]):
+        if not self.position and not self.pending and (sig == "BUY" or self.cfg["allow_short"]):
             self.open(sig, price, "SMAクロス")
 
     def run(self):
@@ -574,13 +686,13 @@ class Bot:
 # 1回だけ実行（GitHub Actions など、定期的に起動される環境用）
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
-STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct")
+STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct", "entry_order")
 
 
 def portfolio(cfg):
     """同時に動かす銘柄と、それぞれの設定の一覧"""
     pf = cfg.get("portfolio") or [{k: cfg.get(k) for k in STRAT_KEYS}]
-    return [{**cfg, "trail_pct": 0.0, **p} for p in pf]
+    return [{**cfg, "trail_pct": 0.0, "entry_order": cfg.get("entry_order", "limit"), **p} for p in pf]
 
 
 def run_once(cfg, client):
@@ -613,6 +725,7 @@ def run_once(cfg, client):
         bot.last_candle_time = st.get("last_candle_time")
         bot.last_check_ms = st.get("last_check_ms")
         bot.last_price = st.get("last_price")
+        bot.pending = st.get("pending")
         bot.day_pnl = 0.0
         bot.total_pnl = 0.0
         bots.append(bot)
@@ -648,6 +761,8 @@ def run_once(cfg, client):
         with open(cp, "w", encoding="utf-8") as f:
             json.dump({"close": []}, f)
     for bot in bots:
+        if bot.cfg.get("closing_only") and bot.pending:
+            bot.cancel_pending("組み合わせから外れたため")
         if bot.cfg.get("closing_only") and not bot.position:
             continue
         if bot.cfg.get("closing_only"):
@@ -664,9 +779,10 @@ def run_once(cfg, client):
     state["total_pnl"] = base_total + sum(b.total_pnl for b in bots)
     for bot in bots:
         state["bots"][bot.cfg["symbol"]] = {"position": bot.position, "last_candle_time": bot.last_candle_time,
-                                            "last_check_ms": bot.last_check_ms, "last_price": bot.last_price}
+                                            "last_check_ms": bot.last_check_ms, "last_price": bot.last_price,
+                                            "pending": bot.pending}
     for sym in list(state["bots"]):
-        if sym not in active and not state["bots"][sym].get("position"):
+        if sym not in active and not state["bots"][sym].get("position") and not state["bots"][sym].get("pending"):
             del state["bots"][sym]
     state["last_entries"] = [{k: e[k] for k in STRAT_KEYS} for e in entries if not e.get("closing_only")]
 
@@ -706,10 +822,10 @@ def write_market(cfg, bots, state, margin):
         conv = lambda ks: [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"])] for k in ks]
         out_bots.append({
             "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
-            "price": bot.last_price, "position": bot.position,
+            "price": bot.last_price, "position": bot.position, "pending": bot.pending,
             "candles": conv(bot.last_candles[-96:]), "candles_15m": conv(c15),
             "config": {k: bot.cfg.get(k) for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
-                                                   "allow_short", "trail_pct", "daily_max_loss_jpy", "virtual_capital_jpy",
+                                                   "allow_short", "trail_pct", "entry_order", "limit_wait_runs", "daily_max_loss_jpy", "virtual_capital_jpy",
                                                    "notional_jpy", "size")},
         })
     out = {
