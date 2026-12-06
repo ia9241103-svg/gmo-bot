@@ -13,7 +13,7 @@
   "log_csv": "trades.csv",
   "ntfy_topic": "",
   "virtual_capital_jpy": 1000000,
-  "notional_jpy": 500000,
+  "notional_jpy": 300000,
   "symbols": [
     "BTC_JPY",
     "ETH_JPY",
@@ -76,5 +76,7 @@
       "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
     ],
     "expires_ms": 1796655576403
-  }
+  },
+  "max_coins": 5,
+  "max_same_side": 3
 }

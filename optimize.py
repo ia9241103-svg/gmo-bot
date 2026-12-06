@@ -27,7 +27,7 @@ LEV_FEE_PCT_PER_DAY = 0.04   # レバレッジ手数料（%/日）
 MIN_TRADES = 6               # 学習期間でこれ未満しか取引しない設定は信用しない
 MAX_SPREAD_PCT = 0.5         # これよりスプレッドが広い銘柄は候補から外す
 TOP_CHECK = 3                # 銘柄ごとに、学習の上位いくつを検証期間で確かめるか
-MAX_COINS = int(os.environ.get("OPT_MAX_COINS", "3"))  # 同時に動かす銘柄の数
+MAX_COINS = int(os.environ.get("OPT_MAX_COINS", "0")) or None  # 0 なら config の max_coins  # 同時に動かす銘柄の数
 DEFAULT_SYMBOLS = "BTC_JPY,ETH_JPY,XRP_JPY,SOL_JPY,DOGE_JPY,LTC_JPY,BCH_JPY,ADA_JPY,LINK_JPY,DOT_JPY,ATOM_JPY"
 
 PARAMS = {
@@ -310,6 +310,8 @@ def main():
     cfg = load_config()
     client = GmoClient()
     notional = cfg.get("notional_jpy") or cfg["size"] * 7_000_000
+    global MAX_COINS
+    MAX_COINS = MAX_COINS or int(cfg.get("max_coins", 3))
     current_pf = [{k: e.get(k, 0.0) for k in STRAT_KEYS} for e in portfolio(cfg)]
 
     wanted = os.environ.get("OPT_SYMBOLS") or ",".join(cfg.get("symbols", [])) or DEFAULT_SYMBOLS

@@ -49,7 +49,7 @@ DEFAULT_CONFIG = {
     "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）
     "storm_move_pct": 3.0,        # 嵐モード: どれかの銘柄が2時間でこれ以上動いたら
     "storm_cooldown_h": 3,        #           この時間は新規注文を止める（決済は続ける）
-    "max_same_side": 2,           # 同じ向き（買い/売り）のポジションはこの数まで
+    "max_same_side": 3,           # 同じ向き（買い/売り）のポジションはこの数まで
     "gemini_filter": "off",       # 売買の前に Gemini Hydrogen に聞く: "veto"=見送りの判断に従う / "advisory"=意見を記録するだけ / "off"             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
     "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
     "poll_seconds": 60,           # 価格チェック間隔
@@ -742,10 +742,25 @@ class Bot:
         newest = int(closed[-1]["openTime"])
         if newest == self.last_candle_time:
             return
+        prev_seen = self.last_candle_time
         self.last_candle_time = newest
 
         closes = [float(c["close"]) for c in closed]
-        sig = crossover_signal(closes, self.cfg["fast_period"], self.cfg["slow_period"])
+        fp, sp = self.cfg["fast_period"], self.cfg["slow_period"]
+        # 前回動いてから新しく確定した足を全部見て、その間に起きた一番新しいクロスを拾う（見落とし防止）
+        new_idx = [i for i, c in enumerate(closed) if prev_seen is None or int(c["openTime"]) > prev_seen]
+        if prev_seen is None:
+            new_idx = new_idx[-1:]
+        sig = None
+        for i in new_idx:
+            s_ = crossover_signal(closes[: i + 1], fp, sp)
+            if s_:
+                sig = s_
+        if sig and len(new_idx) > 1:
+            # 途中で起きたクロスは、今もその向きが続いている時だけ使う
+            f_now, s_now = sma(closes, fp), sma(closes, sp)
+            if f_now is None or s_now is None or (sig == "BUY" and f_now <= s_now) or (sig == "SELL" and f_now >= s_now):
+                sig = None
         pos_txt = f"{self.position['side']} @ {self.position['price']:,.0f}" if self.position else "なし"
         log(f"価格 {price:,.0f} / シグナル {sig or '-'} / 建玉 {pos_txt} / 本日損益 {self.day_pnl:+,.0f}円")
         if not sig:
