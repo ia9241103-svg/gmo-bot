@@ -230,6 +230,26 @@ class GmoClient:
                 break
         return [out[t] for t in sorted(out)]
 
+    def klines_years(self, symbol, interval, years, cache):
+        """月足など：過去の年はキャッシュ（確定済みで変わらない）、今年だけ毎回取る"""
+        y = datetime.now(JST).year
+        out = {}
+        for yy in range(y - years + 1, y + 1):
+            key = f"{symbol}|{interval}|{yy}"
+            if yy < y and key in cache:
+                ks = cache[key]
+            else:
+                try:
+                    ks = [[int(k["openTime"]), k["open"], k["high"], k["low"], k["close"], k.get("volume") or 0]
+                          for k in self.public_get("/v1/klines", {"symbol": symbol, "interval": interval, "date": str(yy)})]
+                except GmoApiError:
+                    ks = []
+                if yy < y:
+                    cache[key] = ks
+            for k in ks:
+                out[k[0]] = {"openTime": k[0], "open": k[1], "high": k[2], "low": k[3], "close": k[4], "volume": k[5]}
+        return [out[t] for t in sorted(out)]
+
     # --- Private ---
     def margin(self):
         return self.private("GET", "/v1/account/margin")
@@ -1084,9 +1104,12 @@ def run_once(cfg, client):
     if errors and state["errors"] in (1, 5):
         notify(cfg, "⚠ エラー: " + state["last_error"])
 
+    try:
+        write_market(cfg, bots, state, margin)   # 月足キャッシュを state に入れるので先に
+    except Exception as ex:
+        log(f"サイト用データの保存に失敗: {ex!r}")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    write_market(cfg, bots, state, margin)
     write_dashboard(cfg, bots, state, margin)
     if errors and len(errors) == len(bots):
         sys.exit(1)
@@ -1107,7 +1130,8 @@ def write_market(cfg, bots, state, margin):
         for key, itv, getter, keep in (("1m", "1min", lambda: bot.client.klines(bot.cfg["symbol"], "1min", days=0), 240),
                                        ("5m", "5min", lambda: bot.client.klines(bot.cfg["symbol"], "5min", days=1), 288),
                                        ("4h", "4hour", lambda: bot.client.klines_year(bot.cfg["symbol"], "4hour"), 150),
-                                       ("1d", "1day", lambda: bot.client.klines_year(bot.cfg["symbol"], "1day"), 150)):
+                                       ("1d", "1day", lambda: bot.client.klines_year(bot.cfg["symbol"], "1day"), 150),
+                                       ("1M", "1month", lambda: bot.client.klines_years(bot.cfg["symbol"], "1month", 8, state.setdefault("kl_cache", {})), 96)):
             try:
                 tfs[key] = conv(getter()[-keep:])
             except Exception as ex:

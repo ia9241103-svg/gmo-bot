@@ -330,10 +330,10 @@ function render(D) {
 
   /* チャート */
   window._cd = { D, pos, sl, tp, price, C };
-if (!window._chart) window._chart = { tf: "15m", n: { "1m": 90, "5m": 90, "15m": 80, "1h": 72, "4h": 60, "1d": 60 }, off: 0, cross: null };
+if (!window._chart) window._chart = { tf: "15m", n: { "1m": 90, "5m": 90, "15m": 80, "1h": 72, "4h": 60, "1d": 60, "1M": 60 }, off: 0, cross: null };
 if (!window._chartBound) { window._chartBound = true;
   const CH = window._chart, cv = document.getElementById("gc"), wrap = document.getElementById("gwrap"), ctx = cv.getContext("2d");
-  const TFS = [["1m", "1分", "1min", 6e4], ["5m", "5分", "5min", 3e5], ["15m", "15分", "15min", 9e5], ["1h", "1時間", "1hour", 36e5], ["4h", "4時間", "4hour", 144e5], ["1d", "日足", "1day", 864e5]];
+  const TFS = [["1m", "1分", "1min", 6e4], ["5m", "5分", "5min", 3e5], ["15m", "15分", "15min", 9e5], ["1h", "1時間", "1hour", 36e5], ["4h", "4時間", "4hour", 144e5], ["1d", "日足", "1day", 864e5], ["1M", "月足", "1month", 2592e6]];
   const TFM = Object.fromEntries(TFS.map(t => [t[0], t]));
   const COL = { bg: "#0b0c0f", grid: "#16181c", grid2: "#1d2025", axis: "#6f747d", up: "#e5525c", dn: "#4a90d9", upV: "rgba(229,82,92,.38)", dnV: "rgba(74,144,217,.38)", f: "#e3c27a", s: "#8fa3bf", cur: "#c9a55a", ink: "#ece7dc", cross: "#7c7f86", tagBg: "#2b2d32" };
   const PR = 74, PB = 22, PT = 10;
@@ -342,10 +342,11 @@ if (!window._chartBound) { window._chartBound = true;
   const two = n => String(n).padStart(2, "0");
   const dt = ms => new Date(ms);
   const lblTime = (ms, tf) => { const t = dt(ms);
+    if (tf === "1M") { const u = new Date(ms + 3 * 36e5); return u.getUTCMonth() === 0 ? `${u.getUTCFullYear()}年` : `${u.getUTCMonth() + 1}月`; }
     if (tf === "1d") return `${t.getMonth() + 1}/${t.getDate()}`;
     if (tf === "4h" || tf === "1h") return t.getHours() === 0 ? `${t.getMonth() + 1}/${t.getDate()}` : `${t.getHours()}時`;
     return t.getHours() === 0 && t.getMinutes() === 0 ? `${t.getMonth() + 1}/${t.getDate()}` : `${t.getHours()}:${two(t.getMinutes())}`; };
-  const fullTime = (ms, tf) => { const t = dt(ms); return tf === "1d" ? `${t.getFullYear()}/${t.getMonth() + 1}/${t.getDate()}` : `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${two(t.getMinutes())}`; };
+  const fullTime = (ms, tf) => { const t = dt(ms); if (tf === "1M") { const u = new Date(ms + 3 * 36e5); return `${u.getUTCFullYear()}/${u.getUTCMonth() + 1}`; } return tf === "1d" ? `${t.getFullYear()}/${t.getMonth() + 1}/${t.getDate()}` : `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${two(t.getMinutes())}`; };
   const fmtV = v => v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : v >= 10 ? v.toFixed(1) : v.toFixed(3);
 
   const seriesFor = tf => { const { D } = window._cd, key = D.symbol + "|" + TFM[tf][2];
@@ -497,32 +498,53 @@ function renderSel() {
 }
 document.getElementById("coins").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window._selSym = b.dataset.s; window._sym = b.dataset.s; if (window._chart) { window._chart.off = 0; window._chart.cross = null; } renderSel(); livePrice(); liveCandles(); });
 
-async function livePrice() {
-  const s = window._sym; if (!s) return;
-  try { const j = await (await fetch("https://api.coin.z.com/public/v1/ticker?symbol=" + s, {cache: "no-store"})).json();
-    const t = j.data[0], p = Number(t.last); if (p) { livePx[s] = p; (window._liveBA = window._liveBA || {})[s] = { bid: Number(t.bid), ask: Number(t.ask) }; window._liveOK = true; renderSel(); } } catch (e) {}
-}
-window.liveCandles = () => liveCandles();
-async function liveCandles() {
-  const s = window._sym; if (!s) return;
-  const map = { "1m": "1min", "5m": "5min", "15m": "15min", "1h": "1hour", "4h": "4hour", "1d": "1day" };
-  const tf = (window._chart && window._chart.tf) || "15m", itv = map[tf];
-  const jst = new Date(Date.now() + 3 * 36e5);   /* GMOの日付の区切りは朝6時（UTC+3時間の日付） */
-  const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, "");
-  const dates = (itv === "4hour" || itv === "1day") ? [String(jst.getUTCFullYear() - 1), String(jst.getUTCFullYear())]
-    : itv === "1min" ? [ymd(jst)] : [ymd(new Date(jst - 864e5)), ymd(jst)];
-  const key = s + "|" + itv;
-  window._fetched = window._fetched || {};
-  for (const d of dates) {
-    if (d !== dates[dates.length - 1] && window._fetched[key + d]) continue;  /* 過去の日は1回だけ */
-    try { const j = await (await fetch(`https://api.coin.z.com/public/v1/klines?symbol=${s}&interval=${itv}&date=${d}`, {cache: "no-store"})).json();
-      if (j.status !== 0 || !j.data) continue;
-      liveKl[key] = mergeK(liveKl[key] || [], j.data.map(k => [Number(k.openTime), Number(k.open), Number(k.high), Number(k.low), Number(k.close), Number(k.volume || 0)]));
-      window._fetched[key + d] = true; window._liveOK = true;
-    } catch (e) {}
+/* GMOのリアルタイム配信（WebSocket）。約定ごとにローソク足を更新する */
+const LIVE = { ws: null, sym: null, q: [], qt: null, retry: 0, rt: null, pend: false };
+const IVS = { "1min": 6e4, "5min": 3e5, "15min": 9e5, "1hour": 36e5, "4hour": 144e5 }, H3 = 3 * 36e5;
+const ALL_IV = ["1min", "5min", "15min", "1hour", "4hour", "1day", "1month"];
+const TF_KEY = { "1min": "1m", "5min": "5m", "4hour": "4h", "1day": "1d", "1month": "1M" };
+const bucket = (ms, itv) => { if (IVS[itv]) return Math.floor(ms / IVS[itv]) * IVS[itv];
+  const s = ms + H3; if (itv === "1day") return Math.floor(s / 864e5) * 864e5 - H3;
+  const d = new Date(s); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - H3; };
+const baseFor = (sym, itv) => { const b = ((window._last || {}).bots || []).find(x => x.symbol === sym); if (!b) return [];
+  return itv === "15min" ? (b.candles_15m || []) : itv === "1hour" ? (b.candles || []) : ((b.tf || {})[TF_KEY[itv]] || []); };
+function wsSend(o) { LIVE.q.push(JSON.stringify(o)); if (!LIVE.qt) wsPump(); }
+function wsPump() { LIVE.qt = null; if (!LIVE.q.length || !LIVE.ws || LIVE.ws.readyState !== 1) return;
+  LIVE.ws.send(LIVE.q.shift()); if (LIVE.q.length) LIVE.qt = setTimeout(wsPump, 1100); }  /* GMOは1秒に1回まで */
+function wsSub(sym) { if (LIVE.sym === sym) return;
+  if (LIVE.sym) ["ticker", "trades"].forEach(ch => wsSend({ command: "unsubscribe", channel: ch, symbol: LIVE.sym }));
+  LIVE.sym = sym; ["ticker", "trades"].forEach(ch => wsSend({ command: "subscribe", channel: ch, symbol: sym })); }
+function wsRedraw() { if (LIVE.pend) return; LIVE.pend = true; setTimeout(() => { LIVE.pend = false; renderSel(); }, 500); }
+function onTrade(m) {
+  const sym = m.symbol, ms = Date.parse(m.timestamp), p = Number(m.price), v = Number(m.size) / 2;  /* 1約定が売り買い両側で2回届くので半分 */
+  if (!p || !ms) return;
+  for (const itv of ALL_IV) {
+    const key = sym + "|" + itv, t0 = bucket(ms, itv), arr = liveKl[key] = liveKl[key] || [];
+    let c = arr.length && arr[arr.length - 1][0] === t0 ? arr[arr.length - 1] : null;
+    if (!c) { if (arr.length && arr[arr.length - 1][0] > t0) continue;
+      const b = baseFor(sym, itv).find(x => x[0] === t0);
+      c = b ? [...b] : [t0, p, p, p, p, 0]; if (c[5] == null) c[5] = 0; arr.push(c); if (arr.length > 600) arr.shift(); }
+    c[2] = Math.max(c[2], p); c[3] = Math.min(c[3], p); c[4] = p; c[5] += v;
   }
-  renderSel();
+  livePx[sym] = p; wsRedraw();
 }
+function wsOpen() {
+  if (document.hidden || (LIVE.ws && LIVE.ws.readyState <= 1)) return;
+  let w; try { w = new WebSocket("wss://api.coin.z.com/ws/public/v1"); } catch (e) { return; }
+  LIVE.ws = w; LIVE.q = []; const want = LIVE.sym || window._sym; LIVE.sym = null;
+  w.onopen = () => { LIVE.retry = 0; if (want) wsSub(want); };
+  w.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.channel === "trades") onTrade(m);
+    else if (m.channel === "ticker" && m.symbol) { (window._liveBA = window._liveBA || {})[m.symbol] = { bid: Number(m.bid), ask: Number(m.ask) };
+      if (Number(m.last)) livePx[m.symbol] = Number(m.last); if (!window._liveOK) { window._liveOK = true; } wsRedraw(); } };
+  w.onclose = () => { if (LIVE.ws !== w) return; LIVE.ws = null; window._liveOK = false; wsRedraw();
+    clearTimeout(LIVE.rt); LIVE.rt = setTimeout(wsOpen, Math.min(30000, 2000 * 2 ** LIVE.retry++)); };
+  w.onerror = () => {};
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (LIVE.ws) { const w = LIVE.ws; LIVE.ws = null; w.close(); } } else wsOpen(); });
+function livePrice() { if (window._sym) { if (LIVE.ws && LIVE.ws.readyState === 1) wsSub(window._sym); else wsOpen(); } }
+window.liveCandles = () => {};
+function liveCandles() {}
 async function load() {
   try {
     const q = "?t=" + Date.now();
@@ -537,7 +559,7 @@ async function load() {
   } catch (e) { $("err").innerHTML = '<div class="note" style="margin-bottom:12px">データを読み込めませんでした。少し待ってから開き直してください。</div>'; }
 }
 load(); setInterval(load, 60000);
-setInterval(livePrice, 10000); setInterval(liveCandles, 30000);
+setInterval(livePrice, 15000);
 }
 </script>
 </body>
