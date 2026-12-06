@@ -69,13 +69,13 @@
     "date": "2026-12-06",
     "no_long": false,
     "no_short": true,
-    "storm_until_ms": 1796583576403,
+    "storm_until_ms": 1796584374597,
     "reasons": [
       "資金調達率が直近30日でかなり低い（売りに偏り, z=-4.54）→ 新規の売りを控える",
       "前日に売りの強制決済が大量に出ていた → 6時間は嵐モード",
       "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
     ],
-    "expires_ms": 1796655576403
+    "expires_ms": 1796656374597
   },
   "max_coins": 5,
   "max_same_side": 3
