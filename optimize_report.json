@@ -1,6 +1,6 @@
 {
  "market": {
-  "checked_at": "2026-12-06 21:52",
+  "checked_at": "2026-12-06 21:59",
   "sources": [
    "CryptoQuant",
    "CoinGecko"
@@ -23,76 +23,76 @@
   },
   "coins": {
    "BTC_JPY": {
-    "volume_jpy": 9999644717399,
-    "chg_24h": 11.43,
+    "volume_jpy": 9865619792051,
+    "chg_24h": 12.62,
     "chg_7d": -23.02
    },
    "ETH_JPY": {
-    "volume_jpy": 4352180717396,
-    "chg_24h": 10.07,
+    "volume_jpy": 4245593942917,
+    "chg_24h": 11.87,
     "chg_7d": -12.93
    },
    "XRP_JPY": {
-    "volume_jpy": 449007641900,
-    "chg_24h": 8.67,
+    "volume_jpy": 447511158331,
+    "chg_24h": 9.49,
     "chg_7d": -18.38
    },
    "SOL_JPY": {
-    "volume_jpy": 945231050175,
-    "chg_24h": 12.65,
+    "volume_jpy": 938249845494,
+    "chg_24h": 13.94,
     "chg_7d": -13.51
    },
    "DOGE_JPY": {
-    "volume_jpy": 129753472900,
-    "chg_24h": 13.07,
+    "volume_jpy": 133478787043,
+    "chg_24h": 14.93,
     "chg_7d": -15.76
    },
    "LINK_JPY": {
-    "volume_jpy": 56610842807,
-    "chg_24h": 7.1,
+    "volume_jpy": 55818616722,
+    "chg_24h": 7.87,
     "chg_7d": -18.29
    },
    "ADA_JPY": {
-    "volume_jpy": 69840748131,
-    "chg_24h": 9.91,
+    "volume_jpy": 69678173250,
+    "chg_24h": 11.12,
     "chg_7d": -11.57
    },
    "BCH_JPY": {
-    "volume_jpy": 31326075282,
-    "chg_24h": 13.09,
+    "volume_jpy": 30882409691,
+    "chg_24h": 13.6,
     "chg_7d": -15.13
    },
    "LTC_JPY": {
-    "volume_jpy": 57761267821,
-    "chg_24h": 5.52,
+    "volume_jpy": 57459057522,
+    "chg_24h": 6.31,
     "chg_7d": -23.17
    },
    "DOT_JPY": {
-    "volume_jpy": 19363871315,
-    "chg_24h": 11.37,
+    "volume_jpy": 18889358941,
+    "chg_24h": 12.62,
     "chg_7d": -16.86
    },
    "ATOM_JPY": {
-    "volume_jpy": 5029910233,
-    "chg_24h": 9.36,
+    "volume_jpy": 5167270462,
+    "chg_24h": 10.22,
     "chg_7d": -11.58
    }
   },
   "global": {
-   "mcap_chg_24h": 1.13,
-   "btc_dominance": 54.9
+   "mcap_chg_24h": 0.84,
+   "btc_dominance": 54.8
   },
   "gmo_turnover_jpy": {
-   "BTC_JPY": 31376463642,
-   "ETH_JPY": 5471617696,
-   "XRP_JPY": 6061641808,
-   "SOL_JPY": 637299074,
-   "DOGE_JPY": 572046067,
-   "LTC_JPY": 18925295,
-   "BCH_JPY": 160200674,
-   "ADA_JPY": 18291624,
-   "LINK_JPY": 7188993,
-   "DOT_JPY": 5422816,
+   "BTC_JPY": 30910689650,
+   "ETH_JPY": 5317931165,
+   "XRP_JPY": 5936228464,
+   "SOL_JPY": 630251117,
+   "DOGE_JPY": 570238480,
+   "LTC_JPY": 17893008,
+   "BCH_JPY": 150731673,
+   "ADA_JPY": 16658697,
+   "LINK_JPY": 6863838,
+   "DOT_JPY": 5272890,
    "ATOM_JPY": 575227
   },
   "thin_symbols": [
@@ -106,13 +106,13 @@
    "date": "2026-12-06",
    "no_long": false,
    "no_short": true,
-   "storm_until_ms": 1796583156738,
+   "storm_until_ms": 1796583576403,
    "reasons": [
     "資金調達率が直近30日でかなり低い（売りに偏り, z=-4.54）→ 新規の売りを控える",
     "前日に売りの強制決済が大量に出ていた → 6時間は嵐モード",
     "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
    ],
-   "expires_ms": 1796655156738
+   "expires_ms": 1796655576403
   }
  },
  "gemini_filter": {
@@ -174,82 +174,29 @@
     "detail": "0円（入金かレバレッジ取引の審査待ち）"
    }
   ],
-  "checked_at": "2026-12-06 21:58"
+  "checked_at": "2026-12-06 22:05"
  },
- "gemini": {
-  "model": "gemini-4-hydrogen",
-  "comment": "仮想取引は2戦1勝で+7,333円だが試行数が少なく評価尚早。バックテストはBTC・XRPが検証期間も黒字で堅調な一方、ETH・SOL・BCHは検証で赤字化し過学習の懸念がある。保有中のLINKは出来高が薄くスプレッドも0.327%と広いためルール上除外すべき。また資金調達率の大幅マイナス(z=-4.54)と売り清算急増から踏み上げ・急変動リスクが高く、新規売りの停止と広めの損切り幅が必須。",
-  "checked": [
-   {
-    "params": {
-     "symbol": "XRP_JPY",
-     "interval": "1hour",
-     "fast_period": 9,
-     "slow_period": 26,
-     "stop_loss_pct": 3.0,
-     "take_profit_pct": 3.0,
-     "allow_short": false,
-     "trail_pct": 0.0,
-     "entry_order": "limit"
-    },
-    "label": "XRP 1時間足 9/26 損3.0% 利3.0% 買のみ 指値",
-    "reason": "薄商いのLINKと入替。学習・検証共に安定黒字で流動性も高く、売り偏重相場のため新規売りを停止。",
-    "result": "検証で上回らなかったため不採用"
-   },
-   {
-    "params": {
-     "symbol": "BTC_JPY",
-     "interval": "1hour",
-     "fast_period": 9,
-     "slow_period": 26,
-     "stop_loss_pct": 2.0,
-     "take_profit_pct": 2.0,
-     "allow_short": false,
-     "trail_pct": 0.0,
-     "entry_order": "limit"
-    },
-    "label": "BTC 1時間足 9/26 損2.0% 利2.0% 買のみ 指値",
-    "reason": "現行のSL1%・短期5はノイズ損切りの要因。検証黒字の標準設定へ戻し、踏み上げ警戒で買い専用に変更。",
-    "result": "検証で上回らなかったため不採用"
-   },
-   {
-    "params": {
-     "symbol": "SOL_JPY",
-     "interval": "1hour",
-     "fast_period": 9,
-     "slow_period": 26,
-     "stop_loss_pct": 2.0,
-     "take_profit_pct": 3.0,
-     "allow_short": false,
-     "trail_pct": 1.0,
-     "entry_order": "limit"
-    },
-    "label": "SOL 1時間足 9/26 損2.0% 利3.0% 買のみ トレール1.0% 指値",
-    "reason": "15分足は過剰売買で検証赤字のため1時間足を維持。荒れ相場に備えSLを2%へ拡大し新規売りを制限。",
-    "result": "検証でほかの候補より良かったため候補に採用"
-   }
-  ]
- },
- "run_at": "2026-12-06 21:58",
+ "gemini": null,
+ "run_at": "2026-12-06 22:05",
  "days": 90,
  "test_days": 30,
  "notional_jpy": 500000,
  "max_coins": 3,
  "spreads": {
-  "BTC_JPY": 0.06,
-  "ETH_JPY": 0.048,
-  "XRP_JPY": 0.063,
-  "SOL_JPY": 0.02,
-  "DOGE_JPY": 0.115,
-  "LTC_JPY": 0.257,
-  "BCH_JPY": 0.142,
-  "ADA_JPY": 0.049,
-  "LINK_JPY": 0.327,
-  "DOT_JPY": 1.156,
-  "ATOM_JPY": 0.608
+  "BTC_JPY": 0.05,
+  "ETH_JPY": 0.092,
+  "XRP_JPY": 0.048,
+  "SOL_JPY": 0.041,
+  "DOGE_JPY": 0.064,
+  "LTC_JPY": 0.295,
+  "BCH_JPY": 0.183,
+  "ADA_JPY": 0.181,
+  "LINK_JPY": 0.411,
+  "DOT_JPY": 1.17,
+  "ATOM_JPY": 1.227
  },
  "holding": [],
- "tested": 18144,
+ "tested": 15552,
  "live": {
   "all": {
    "trades": 2,
@@ -330,16 +277,16 @@
     "entry_order": "limit"
    },
    "train": {
-    "pnl": 81652,
+    "pnl": 82288,
     "trades": 56,
     "win_rate": 45,
-    "max_dd": -30592
+    "max_dd": -30517
    },
    "test": {
-    "pnl": 11210,
+    "pnl": 11637,
     "trades": 26,
     "win_rate": 46,
-    "max_dd": -32968
+    "max_dd": -32767
    },
    "label": "BTC 1時間足 9/26 損2.0% 利2.0% 売あり 指値"
   },
@@ -356,16 +303,16 @@
     "entry_order": "market"
    },
    "train": {
-    "pnl": 131821,
+    "pnl": 116125,
     "trades": 70,
-    "win_rate": 60,
-    "max_dd": -15344
+    "win_rate": 59,
+    "max_dd": -16017
    },
    "test": {
-    "pnl": -12815,
+    "pnl": -19766,
     "trades": 31,
-    "win_rate": 55,
-    "max_dd": -57088
+    "win_rate": 52,
+    "max_dd": -58658
    },
    "label": "ETH 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 成行"
   },
@@ -373,54 +320,53 @@
    "params": {
     "symbol": "XRP_JPY",
     "interval": "1hour",
-    "fast_period": 9,
+    "fast_period": 5,
     "slow_period": 26,
-    "stop_loss_pct": 3.0,
+    "stop_loss_pct": 1.0,
     "take_profit_pct": 3.0,
     "allow_short": true,
     "trail_pct": 0.0,
     "entry_order": "limit"
    },
    "train": {
-    "pnl": 118666,
-    "trades": 64,
-    "win_rate": 42,
-    "max_dd": -42979
+    "pnl": 116377,
+    "trades": 71,
+    "win_rate": 35,
+    "max_dd": -43480
    },
    "test": {
-    "pnl": 74831,
-    "trades": 23,
-    "win_rate": 57,
-    "max_dd": -24533
+    "pnl": -5891,
+    "trades": 30,
+    "win_rate": 30,
+    "max_dd": -28792
    },
-   "label": "XRP 1時間足 9/26 損3.0% 利3.0% 売あり 指値"
+   "label": "XRP 1時間足 5/26 損1.0% 利3.0% 売あり 指値"
   },
   "SOL_JPY": {
    "params": {
     "symbol": "SOL_JPY",
-    "interval": "1hour",
-    "fast_period": 9,
+    "interval": "15min",
+    "fast_period": 12,
     "slow_period": 26,
     "stop_loss_pct": 2.0,
     "take_profit_pct": 3.0,
-    "allow_short": false,
-    "trail_pct": 1.0,
-    "entry_order": "limit"
+    "allow_short": true,
+    "trail_pct": 2.0,
+    "entry_order": "market"
    },
    "train": {
-    "pnl": -36484,
-    "trades": 38,
+    "pnl": 74958,
+    "trades": 219,
     "win_rate": 39,
-    "max_dd": -91841
+    "max_dd": -53367
    },
    "test": {
-    "pnl": 908,
-    "trades": 13,
-    "win_rate": 69,
-    "max_dd": -28822
+    "pnl": -27574,
+    "trades": 126,
+    "win_rate": 38,
+    "max_dd": -97544
    },
-   "source": "gemini",
-   "label": "SOL 1時間足 9/26 損2.0% 利3.0% 買のみ トレール1.0% 指値"
+   "label": "SOL 15分足 12/26 損2.0% 利3.0% 売あり トレール2.0% 成行"
   },
   "DOGE_JPY": {
    "params": {
@@ -435,16 +381,16 @@
     "entry_order": "market"
    },
    "train": {
-    "pnl": 107935,
-    "trades": 72,
-    "win_rate": 54,
-    "max_dd": -34033
+    "pnl": 125914,
+    "trades": 73,
+    "win_rate": 55,
+    "max_dd": -32508
    },
    "test": {
-    "pnl": -526,
-    "trades": 39,
-    "win_rate": 56,
-    "max_dd": -65111
+    "pnl": 9025,
+    "trades": 38,
+    "win_rate": 58,
+    "max_dd": -62061
    },
    "label": "DOGE 1時間足 5/26 損3.0% 利6.0% 売あり トレール1.0% 成行"
   },
@@ -452,60 +398,68 @@
    "params": {
     "symbol": "BCH_JPY",
     "interval": "1hour",
-    "fast_period": 5,
+    "fast_period": 9,
     "slow_period": 40,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 3.0,
-    "allow_short": true,
-    "trail_pct": 2.0,
-    "entry_order": "market"
-   },
-   "train": {
-    "pnl": 93265,
-    "trades": 48,
-    "win_rate": 48,
-    "max_dd": -35335
-   },
-   "test": {
-    "pnl": -62607,
-    "trades": 33,
-    "win_rate": 30,
-    "max_dd": -91135
-   },
-   "label": "BCH 1時間足 5/40 損2.0% 利3.0% 売あり トレール2.0% 成行"
-  },
-  "LINK_JPY": {
-   "params": {
-    "symbol": "LINK_JPY",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 20,
-    "stop_loss_pct": 1.0,
+    "stop_loss_pct": 3.0,
     "take_profit_pct": 6.0,
     "allow_short": true,
     "trail_pct": 2.0,
-    "entry_order": "market"
+    "entry_order": "limit"
    },
    "train": {
-    "pnl": 198639,
-    "trades": 69,
-    "win_rate": 49,
-    "max_dd": -29421
+    "pnl": 87306,
+    "trades": 42,
+    "win_rate": 38,
+    "max_dd": -46024
    },
    "test": {
-    "pnl": 52755,
-    "trades": 30,
-    "win_rate": 40,
-    "max_dd": -39904
+    "pnl": -48355,
+    "trades": 20,
+    "win_rate": 35,
+    "max_dd": -69788
    },
-   "label": "LINK 1時間足 12/20 損1.0% 利6.0% 売あり トレール2.0% 成行"
+   "label": "BCH 1時間足 9/40 損3.0% 利6.0% 売あり トレール2.0% 指値"
   }
  },
- "adopted": false,
- "new_portfolio": null,
+ "adopted": true,
+ "new_portfolio": [
+  {
+   "symbol": "BTC_JPY",
+   "interval": "1hour",
+   "fast_period": 5,
+   "slow_period": 26,
+   "stop_loss_pct": 1.0,
+   "take_profit_pct": 2.0,
+   "allow_short": true,
+   "trail_pct": 0.0,
+   "entry_order": "limit"
+  },
+  {
+   "symbol": "DOGE_JPY",
+   "interval": "1hour",
+   "fast_period": 5,
+   "slow_period": 26,
+   "stop_loss_pct": 3.0,
+   "take_profit_pct": 6.0,
+   "allow_short": true,
+   "trail_pct": 1.0,
+   "entry_order": "market"
+  },
+  {
+   "symbol": "SOL_JPY",
+   "interval": "1hour",
+   "fast_period": 9,
+   "slow_period": 26,
+   "stop_loss_pct": 1.0,
+   "take_profit_pct": 3.0,
+   "allow_short": true,
+   "trail_pct": 0.0,
+   "entry_order": "limit"
+  }
+ ],
  "portfolio_labels": [
-  "LINK 1時間足 12/20 損1.0% 利6.0% 売あり トレール2.0% 成行",
   "BTC 1時間足 5/26 損1.0% 利2.0% 売あり 指値",
+  "DOGE 1時間足 5/26 損3.0% 利6.0% 売あり トレール1.0% 成行",
   "SOL 1時間足 9/26 損1.0% 利3.0% 売あり 指値"
  ]
 }
