@@ -427,8 +427,23 @@ def gemini_call(prompt, timeout=60):
     req = urllib.request.Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
         data=json.dumps(body).encode(), headers={"x-goog-api-key": key, "Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        res = json.loads(r.read().decode())
+    res, last = None, None
+    for wait in (0, 15, 45, 90):   # 混雑（503/429/500）の時は待ってやり直す
+        if wait:
+            log(f"Hydrogenが混雑中のため {wait}秒待って再試行")
+            time.sleep(wait)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                res = json.loads(r.read().decode())
+            break
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code not in (429, 500, 502, 503, 504):
+                raise
+        except (urllib.error.URLError, TimeoutError) as e:
+            last = e
+    if res is None:
+        raise last
     text = "".join(pt.get("text", "") for pt in res["candidates"][0]["content"]["parts"])
     return json.loads(text[text.find("{"): text.rfind("}") + 1])
 
