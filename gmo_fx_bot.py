@@ -588,6 +588,25 @@ def run_once(cfg, client):
                 bot.record_external_close(prev)
 
     log(f"定期実行: {', '.join(b.cfg['symbol'] for b in bots)} モード={'DRY' if cfg['dry_run'] else 'LIVE'}")
+
+    # 手動の指示（commands.json）: {"close": ["LINK_JPY"]} なら、その銘柄を今の価格で決済
+    cp = os.path.join(HERE, "commands.json")
+    if os.path.exists(cp):
+        try:
+            cmds = json.load(open(cp, encoding="utf-8"))
+        except Exception:
+            cmds = {}
+        for sym in cmds.get("close", []):
+            for bot in bots:
+                if bot.cfg["symbol"] == sym and bot.position:
+                    try:
+                        price = float(client.ticker(sym)["last"])
+                        bot.last_price = price
+                        bot.close(price, "手動決済")
+                    except Exception as ex:
+                        errors.append(f"{sym} 手動決済: {ex}")
+        with open(cp, "w", encoding="utf-8") as f:
+            json.dump({"close": []}, f)
     for bot in bots:
         if bot.cfg.get("closing_only") and not bot.position:
             continue
