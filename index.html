@@ -311,12 +311,10 @@ window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq
       <div class="rows">
         <div><span class="lbl">仮想取引 直近7日</span><span>${pn(l7.pnl)} <span class="lbl">${l7.trades}回・勝率${l7.win_rate}%</span></span></div>
         <div><span class="lbl">決済の内訳</span><span class="lbl">利確 ${l7.by_reason["利確"] || 0}・損切り ${l7.by_reason["損切り"] || 0}・逆サイン ${l7.by_reason["逆シグナル"] || 0}</span></div>
-        <div><span class="lbl">今の設定（直近${O.test_days}日で検証）</span>${pn(cur.pnl)}</div>
-        ${best ? `<div><span class="lbl">ほかの候補で最良</span>${pn(best.test.pnl)}</div>` : ""}
+        <div><span class="lbl">今の設定</span><span class="lbl">${esc((O.current && O.current.label) || "")}</span></div>
         <div><span class="lbl">判定</span><b>${O.adopted ? "より良い設定に切り替えました" : "今の設定を維持"}</b></div>
       </div>
-      ${O.per_symbol ? `<h2 style="margin-top:14px;font-size:14px">銘柄ごとの成績（直近${O.test_days}日・各銘柄のベスト設定）</h2>` + Object.entries(O.per_symbol).sort((a, b) => b[1].test.pnl - a[1].test.pnl).map(([k, v]) => `<div class="rows"><div><span>${esc(k.replace("_JPY", ""))}${k === D.symbol ? ' <span class="lbl">使用中</span>' : ""}</span>${pn(v.test.pnl)}</div></div>`).join("") : ""}
-      <p class="lbl" style="margin:8px 0 0">${O.tested}通りの設定を、スプレッドとレバレッジ手数料込みで比較。乗り換えは、検証で ${yen(O.margin || 0)} 以上良い時だけ。</p>
+      <p class="lbl" style="margin:8px 0 0">損益の数字は、実際の仮想取引の結果だけを表示しています。設定の見直しでは、${O.tested}通りの設定を過去の値動きで比べています。</p>
       ${ch.length ? `<h2 style="margin-top:14px;font-size:14px">変更の履歴</h2>` + ch.map(c => `<div class="lbl" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="num">${esc(c.date)}</span><br>${esc(c.before)} → <b style="color:var(--ink)">${esc(c.after)}</b></div>`).join("") : ""}`;
   }
 }
