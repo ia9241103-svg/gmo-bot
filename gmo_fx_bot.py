@@ -246,6 +246,7 @@ class Bot:
         self.day_pnl = 0.0
         self.last_price = None
         self.total_pnl = 0.0
+        self.last_candles = []
 
     # --- 建玉の把握 ---
     def sync_position(self):
@@ -318,6 +319,7 @@ class Bot:
         # シグナル（新しい足が確定した時だけ）
         candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
         closed = candles[:-1]  # 最後の足は未確定
+        self.last_candles = closed
         if not closed:
             return
         newest = int(closed[-1]["openTime"])
@@ -413,8 +415,30 @@ def run_once(cfg, client):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
     write_dashboard(cfg, state, margin)
+    write_market(cfg, bot, state, margin)
     if state["errors"]:
         sys.exit(1)
+
+
+def write_market(cfg, bot, state, margin):
+    """画面（ダッシュボード）用のデータを data.json に保存"""
+    c = bot.last_candles[-96:]
+    out = {
+        "updated": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
+        "symbol": cfg["symbol"], "interval": cfg["interval"], "mode": bot.mode,
+        "price": state.get("last_price"),
+        "candles": [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]),
+                     float(k["close"])] for k in c],
+        "position": state.get("position"),
+        "day_pnl": state.get("day_pnl", 0), "total_pnl": state.get("total_pnl", 0),
+        "equity": state.get("equity_history", []),
+        "margin": margin, "error": state.get("last_error"),
+        "config": {k: cfg[k] for k in ("size", "fast_period", "slow_period", "stop_loss_pct",
+                                        "take_profit_pct", "daily_max_loss_jpy", "allow_short",
+                                        "virtual_capital_jpy")},
+    }
+    with open(os.path.join(HERE, "data.json"), "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
 
 
 def unrealized(pos, price):
