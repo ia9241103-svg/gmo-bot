@@ -1,0 +1,32 @@
+name: 戦略の自動調整
+
+on:
+  schedule:
+    - cron: "17 15 * * 6"   # 毎週日曜 0:17（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gmo-fx-bot        # ボット本体と同時に動かない
+  cancel-in-progress: false
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 過去90日で設定を検証・調整
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 optimize.py
+      - name: 結果を保存
+        run: |
+          git config user.name "gmo-bot"
+          git config user.email "gmo-bot@users.noreply.github.com"
+          git add config.json optimize_report.json
+          git diff --cached --quiet && exit 0
+          git commit -q -m "戦略の自動調整"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
