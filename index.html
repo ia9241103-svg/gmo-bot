@@ -112,13 +112,16 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Inter,"Noto Sa
 .gwrap{position:relative;height:clamp(340px,52vh,500px);touch-action:none;user-select:none;-webkit-user-select:none}
 .gwrap canvas{position:absolute;inset:0;width:100%;height:100%}
 .ghint{font-size:11px;color:var(--dim);padding:6px 12px 10px;margin:0}
+.greset{position:absolute;right:82px;bottom:30px;font:600 12px Inter,"Noto Sans JP",sans-serif;padding:6px 10px;border-radius:99px;border:1px solid rgba(201,165,90,.5);background:#14120d;color:var(--gold);cursor:pointer}
+.gtabs{overflow-x:auto;scrollbar-width:none}.gtabs::-webkit-scrollbar{display:none}.gtabs button{flex:none}
 </style>
 <div class="gmo">
-  <div class="gtabs" id="tf"><button data-tf="15m">15分足</button><button data-tf="1h">1時間足</button></div>
+  <div class="gtabs" id="tf" role="tablist" aria-label="時間足"></div>
   <div class="ohlc" id="ohlc"></div>
-  <div class="malg"><span><i style="background:#e3c27a"></i>短期 <span id="lgF"></span></span><span><i style="background:#8fa3bf"></i>長期 <span id="lgS"></span></span><span><span style="color:#e5525c">▲</span>買 <span style="color:#4a90d9">▼</span>売 ✕決済</span></div>
-  <div class="gwrap" id="gwrap"><canvas id="gc"></canvas></div>
-  <p class="ghint">横にドラッグで過去へ・2本指でズーム・タップで十字線</p>
+  <div class="ohlc" id="ba" style="padding-top:0"></div>
+  <div class="malg"><span><i style="background:#e3c27a"></i>MA <span id="lgF"></span></span><span><i style="background:#8fa3bf"></i>MA <span id="lgS"></span></span><span><span style="color:#e5525c">▲</span>買 <span style="color:#4a90d9">▼</span>売 ✕決済</span></div>
+  <div class="gwrap" id="gwrap"><canvas id="gc"></canvas><button id="gReset" class="greset" hidden>最新へ ›</button></div>
+  <p class="ghint">横にドラッグで過去へ・2本指でズーム・タップで十字線（なぞると移動）</p>
 </div>
 
 <style>
@@ -175,7 +178,8 @@ details[open] summary::before{content:"－ "}
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const pxf = window._pxf = v => { const a = Math.abs(v), d = a >= 1000 ? 0 : a >= 100 ? 2 : a >= 1 ? 3 : 5; return Number(v).toLocaleString("ja-JP", {minimumFractionDigits: d, maximumFractionDigits: d}); };
+const pxDec = v => { const a = Math.abs(v); return a >= 100000 ? 0 : a >= 1000 ? 1 : a >= 100 ? 2 : a >= 1 ? 3 : 5; };
+const pxf = window._pxf = (v, ref) => { const d = pxDec(ref ?? v); return Number(v).toLocaleString("ja-JP", {minimumFractionDigits: d, maximumFractionDigits: d}); };
 const yen = (v, sign) => (sign && v > 0 ? "+" : v < 0 ? "−" : "") + Math.round(Math.abs(v)).toLocaleString("ja-JP") + "円";
 const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
 const ago = s => { const t = new Date(s.replace(" ", "T") + ":00+09:00"); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "たった今" : m < 60 ? m + "分前" : Math.floor(m / 60) + "時間" + (m % 60) + "分前"; };
@@ -313,91 +317,155 @@ function render(D) {
   window._drawEq();
 
   /* チャート */
-  window._cd = { D, F, S, pos, sl, tp, price };
-if (!window._chart) window._chart = { tf: (D.candles_15m && D.candles_15m.length) ? "15m" : "1h", n: { "15m": 64, "1h": 48 }, off: 0, cross: null };
+  window._cd = { D, pos, sl, tp, price, C };
+if (!window._chart) window._chart = { tf: "15m", n: { "1m": 90, "5m": 90, "15m": 80, "1h": 72, "4h": 60, "1d": 60 }, off: 0, cross: null };
 if (!window._chartBound) { window._chartBound = true;
   const CH = window._chart, cv = document.getElementById("gc"), wrap = document.getElementById("gwrap"), ctx = cv.getContext("2d");
-  const COL = { bg: "#0b0c0f", grid: "#17191d", txt: "#6f747d", up: "#e5525c", dn: "#4a90d9", f: "#e3c27a", s: "#8fa3bf", cur: "#c9a55a", ink: "#ece7dc" };
-  const PR = 66, PB = 24, PT = 10;
-  const fmt = n => window._pxf(n);
-  const tl = ms => { const t = new Date(ms); return `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`; };
-  const dl = ms => { const t = new Date(ms); return `${t.getMonth() + 1}/${t.getDate()} ${tl(ms)}`; };
-  let G = null;
-  const series = () => { const d = window._cd.D; const use15 = CH.tf === "15m" && d.candles_15m && d.candles_15m.length; return { c: use15 ? d.candles_15m : d.candles, ms: use15 ? 9e5 : 36e5 }; };
-  const hourIdx = () => { const m = {}; window._cd.D.candles.forEach((c, i) => m[Math.floor(c[0] / 36e5)] = i); return m; };
+  const TFS = [["1m", "1分", "1min", 6e4], ["5m", "5分", "5min", 3e5], ["15m", "15分", "15min", 9e5], ["1h", "1時間", "1hour", 36e5], ["4h", "4時間", "4hour", 144e5], ["1d", "日足", "1day", 864e5]];
+  const TFM = Object.fromEntries(TFS.map(t => [t[0], t]));
+  const COL = { bg: "#0b0c0f", grid: "#16181c", grid2: "#1d2025", axis: "#6f747d", up: "#e5525c", dn: "#4a90d9", upV: "rgba(229,82,92,.38)", dnV: "rgba(74,144,217,.38)", f: "#e3c27a", s: "#8fa3bf", cur: "#c9a55a", ink: "#ece7dc", cross: "#7c7f86", tagBg: "#2b2d32" };
+  const PR = 74, PB = 22, PT = 10;
+  const F_ = "12px Inter,'Noto Sans JP',sans-serif", FB = "600 12px Inter,'Noto Sans JP',sans-serif";
+  const pf = v => window._pxf(v);
+  const two = n => String(n).padStart(2, "0");
+  const dt = ms => new Date(ms);
+  const lblTime = (ms, tf) => { const t = dt(ms);
+    if (tf === "1d") return `${t.getMonth() + 1}/${t.getDate()}`;
+    if (tf === "4h" || tf === "1h") return t.getHours() === 0 ? `${t.getMonth() + 1}/${t.getDate()}` : `${t.getHours()}時`;
+    return t.getHours() === 0 && t.getMinutes() === 0 ? `${t.getMonth() + 1}/${t.getDate()}` : `${t.getHours()}:${two(t.getMinutes())}`; };
+  const fullTime = (ms, tf) => { const t = dt(ms); return tf === "1d" ? `${t.getFullYear()}/${t.getMonth() + 1}/${t.getDate()}` : `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${two(t.getMinutes())}`; };
+  const fmtV = v => v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : v >= 10 ? v.toFixed(1) : v.toFixed(3);
+
+  const seriesFor = tf => { const { D } = window._cd, key = D.symbol + "|" + TFM[tf][2];
+    const base = tf === "15m" ? (D.candles_15m || []) : tf === "1h" ? (D.candles || []) : [];
+    return mergeK(base, liveKl[key]); };
+  const available = tf => seriesFor(tf).length >= 10;
+  const smaArr = (cs, n) => { const out = new Array(cs.length).fill(null); let run = 0;
+    for (let i = 0; i < cs.length; i++) { run += cs[i][4]; if (i >= n) run -= cs[i - n][4]; if (i >= n - 1) out[i] = run / n; } return out; };
+  const niceStep = raw => { const mag = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw); };
+
+  function tabs() {
+    const el = document.getElementById("tf");
+    if (!available(CH.tf) && !window._liveOK) CH.tf = available("15m") ? "15m" : "1h";
+    el.innerHTML = TFS.filter(t => window._liveOK || available(t[0]) || t[0] === CH.tf).map(t => `<button data-tf="${t[0]}" aria-pressed="${t[0] === CH.tf}">${t[1]}</button>`).join("");
+  }
+
   function draw() {
-    const { D, F, S, pos, sl, tp, price } = window._cd;
+    const { D, pos, sl, tp, price, C } = window._cd;
+    tabs();
     const dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
-    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const { c: all, ms: tfMs } = series(); if (!all.length) return;
-    const n = Math.max(12, Math.min(all.length, CH.n[CH.tf])); CH.off = Math.max(0, Math.min(all.length - n, CH.off));
-    const end = all.length - CH.off, cs = all.slice(end - n, end);
-    const hm = hourIdx(), lineAt = (arr, t) => { const i = hm[Math.floor(t / 36e5) - (tfMs === 36e5 ? 0 : 1)]; return i == null ? null : arr[i]; };
-    const fl = cs.map(c => lineAt(F, c[0])), sv = cs.map(c => lineAt(S, c[0]));
-    let lo = Math.min(...cs.map(c => c[3])), hi = Math.max(...cs.map(c => c[2]));
-    const rng0 = hi - lo; [...fl, ...sv].forEach(v => { if (v != null && v > lo - rng0 * .25 && v < hi + rng0 * .25) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-    if (pos && CH.off === 0) [sl, tp, pos.price].forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
-    const pad = (hi - lo) * .07 || 1000; lo -= pad; hi += pad;
-    const cw = (W - PR) / n, X = i => (i + .5) * cw, Y = v => PT + (hi - v) / (hi - lo) * (H - PT - PB);
+    if (!W || !H) return;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const tf = CH.tf, tfMs = TFM[tf][3], all = seriesFor(tf);
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
-    ctx.font = "12px 'Space Grotesk',Inter,sans-serif"; ctx.textBaseline = "middle";
-    const raw = (hi - lo) / 6, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw);
-    for (let v = Math.ceil(lo / step) * step; v < hi; v += step) { const y = Math.round(Y(v)) + .5;
+    if (all.length < 2) { ctx.fillStyle = COL.axis; ctx.font = F_; ctx.textAlign = "center"; ctx.fillText(window._liveOK ? "データを読み込み中…" : "この時間足は表示できません", W / 2, H / 2); ctx.textAlign = "left"; return; }
+    const n = Math.max(15, Math.min(all.length, CH.n[tf])); CH.n[tf] = n;
+    CH.off = Math.max(0, Math.min(all.length - n, CH.off));
+    const end = all.length - CH.off, start = end - n, cs = all.slice(start, end);
+    const maF = smaArr(all, C.fast_period).slice(start, end), maS = smaArr(all, C.slow_period).slice(start, end);
+    const hasVol = cs.some(c => (c[5] || 0) > 0);
+    const VH = hasVol ? Math.round((H - PB) * 0.17) : 0, PH = H - PB - VH - (hasVol ? 8 : 0);
+    let lo = Math.min(...cs.map(c => c[3])), hi = Math.max(...cs.map(c => c[2]));
+    const r0 = hi - lo || hi * 0.01;
+    [...maF, ...maS].forEach(v => { if (v != null && v > lo - r0 * .3 && v < hi + r0 * .3) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+    if (pos && CH.off === 0) [sl, tp, pos.price].forEach(v => { if (v > lo - r0 && v < hi + r0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+    const pad = (hi - lo) * .06; lo -= pad; hi += pad;
+    const cw = (W - PR) / n, X = i => (i + .5) * cw, Y = v => PT + (hi - v) / (hi - lo) * (PH - PT);
+    const crisp = v => Math.round(v) + .5;
+
+    /* 目盛り（価格） */
+    ctx.font = F_; ctx.textBaseline = "middle";
+    const step = niceStep((hi - lo) / 7);
+    for (let v = Math.ceil(lo / step) * step; v < hi; v += step) { const y = crisp(Y(v));
       ctx.strokeStyle = COL.grid; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W - PR, y); ctx.stroke();
-      ctx.fillStyle = COL.txt; ctx.fillText(fmt(v), W - PR + 6, y); }
-    const every = Math.max(1, Math.round(n / Math.max(3, Math.floor((W - PR) / 80))));
+      ctx.fillStyle = COL.axis; ctx.fillText(pf(v), W - PR + 8, y); }
+    /* 目盛り（時間） */
+    const every = Math.max(1, Math.round(n / Math.max(3, Math.floor((W - PR) / 78))));
     ctx.textAlign = "center";
-    cs.forEach((c, i) => { if ((end - n + i) % every) return; const x = Math.round(X(i)) + .5;
+    cs.forEach((c, i) => { if ((start + i) % every) return; const x = crisp(X(i));
       ctx.strokeStyle = COL.grid; ctx.beginPath(); ctx.moveTo(x, PT); ctx.lineTo(x, H - PB); ctx.stroke();
-      ctx.fillStyle = COL.txt; ctx.fillText(new Date(c[0]).getHours() === 0 && new Date(c[0]).getMinutes() === 0 ? dl(c[0]).split(" ")[0] : tl(c[0]), x, H - PB / 2); });
+      ctx.fillStyle = COL.axis; ctx.fillText(lblTime(c[0], tf), x, H - PB / 2); });
     ctx.textAlign = "left";
-    const bw = Math.max(1.5, cw * .7);
-    cs.forEach((c, i) => { const up = c[4] >= c[1], x = X(i); ctx.strokeStyle = ctx.fillStyle = up ? COL.up : COL.dn;
-      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, Y(c[2])); ctx.lineTo(Math.round(x) + .5, Y(c[3])); ctx.stroke();
-      const t = Y(Math.max(c[1], c[4])), b = Y(Math.min(c[1], c[4])); ctx.fillRect(x - bw / 2, t, bw, Math.max(1, b - t)); });
-    const line = (arr, col) => { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath(); let st = false;
-      arr.forEach((v, i) => { if (v == null) { st = false; return; } st ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)); st = true; }); ctx.stroke(); };
-    line(sv, COL.s); line(fl, COL.f);
+    /* 区切り線 */
+    ctx.strokeStyle = COL.grid2; ctx.beginPath(); ctx.moveTo(crisp(W - PR), 0); ctx.lineTo(crisp(W - PR), H - PB); ctx.moveTo(0, crisp(H - PB)); ctx.lineTo(W, crisp(H - PB)); ctx.stroke();
+    if (hasVol) { ctx.beginPath(); ctx.moveTo(0, crisp(PH + 4)); ctx.lineTo(W - PR, crisp(PH + 4)); ctx.stroke(); }
+
+    /* 出来高 */
+    if (hasVol) { const vmax = Math.max(...cs.map(c => c[5] || 0)) || 1, base = H - PB - 1, bw = Math.max(1, cw * .72);
+      cs.forEach((c, i) => { const h = (c[5] || 0) / vmax * (VH - 4); ctx.fillStyle = c[4] >= c[1] ? COL.upV : COL.dnV; ctx.fillRect(X(i) - bw / 2, base - h, bw, h); });
+      ctx.fillStyle = COL.axis; ctx.fillText("出来高", W - PR + 8, PH + 4 + VH / 2); }
+
+    /* ローソク足 */
+    const bw = Math.max(1, Math.min(cw * .72, 14));
+    cs.forEach((c, i) => { const up = c[4] >= c[1], x = X(i); ctx.strokeStyle = ctx.fillStyle = up ? COL.up : COL.dn; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(crisp(x), Math.round(Y(c[2]))); ctx.lineTo(crisp(x), Math.round(Y(c[3]))); ctx.stroke();
+      const t = Y(Math.max(c[1], c[4])), b = Y(Math.min(c[1], c[4])); ctx.fillRect(Math.round(x - bw / 2), Math.round(t), Math.max(1, Math.round(bw)), Math.max(1, Math.round(b - t))); });
+
+    /* 移動平均線 */
+    const line = (arr, col) => { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W - PR, PH); ctx.clip(); ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.lineJoin = "round"; ctx.beginPath(); let st = false;
+      arr.forEach((v, i) => { if (v == null) { st = false; return; } st ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)); st = true; }); ctx.stroke(); ctx.restore(); };
+    line(maS, COL.s); line(maF, COL.f);
+
+    /* 売買の印 */
     (D.trades || []).filter(t => !t.symbol || t.symbol === D.symbol).forEach(t => { const m = Date.parse(t.time_jst); const i = cs.findIndex(c => m >= c[0] && m < c[0] + tfMs); if (i < 0) return;
-      const buy = t.side === "BUY"; ctx.font = "bold 15px sans-serif"; ctx.textAlign = "center";
+      const buy = t.side === "BUY"; ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center";
       if (t.action === "OPEN") { ctx.fillStyle = buy ? COL.up : COL.dn; ctx.fillText(buy ? "▲" : "▼", X(i), buy ? Y(cs[i][3]) + 12 : Y(cs[i][2]) - 12); }
       else { ctx.fillStyle = COL.ink; ctx.fillText("✕", X(i), Y(Number(t.price))); }
-      ctx.textAlign = "left"; ctx.font = "12px 'Space Grotesk',Inter,sans-serif"; });
-    const tag = (v, col, label, dash) => { if (v < lo || v > hi) return; const y = Y(v);
-      ctx.setLineDash(dash ? [5, 4] : [2, 3]); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W - PR, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = col; ctx.fillRect(W - PR + 1, y - 10, PR - 2, 20); ctx.fillStyle = "#0b0c0f"; ctx.font = "600 12px 'Space Grotesk',Inter,sans-serif"; ctx.fillText(label, W - PR + 5, y); ctx.font = "12px 'Space Grotesk',Inter,sans-serif"; };
-    if (pos) { tag(tp, "#2fd39a", "利確", 1); tag(sl, "#ff9f43", "損切り", 1); tag(pos.price, "#aab4c3", "建値", 1); }
-    tag(price, COL.cur, fmt(price));
-    if (CH.cross) { const i = Math.max(0, Math.min(n - 1, Math.floor(CH.cross.x / cw))), x = X(i), y = Math.max(PT, Math.min(H - PB, CH.cross.y)), v = hi - (y - PT) / (H - PT - PB) * (hi - lo);
-      ctx.setLineDash([4, 4]); ctx.strokeStyle = "#7c7f86"; ctx.beginPath(); ctx.moveTo(x, PT); ctx.lineTo(x, H - PB); ctx.moveTo(0, y); ctx.lineTo(W - PR, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = "#2b2d32"; ctx.fillRect(W - PR + 1, y - 10, PR - 2, 20); ctx.fillStyle = "#fff"; ctx.fillText(fmt(v), W - PR + 5, y);
-      const lab = dl(cs[i][0]), tw = ctx.measureText(lab).width + 12; ctx.fillStyle = "#2b2d32"; ctx.fillRect(Math.max(0, Math.min(W - PR - tw, x - tw / 2)), H - PB + 2, tw, PB - 4);
-      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(lab, Math.max(tw / 2, Math.min(W - PR - tw / 2, x)), H - PB / 2); ctx.textAlign = "left";
-      G = { i, cs }; } else G = { i: n - 1, cs };
-    const c = G.cs[G.i], pc = G.cs[G.i - 1], ch = pc ? c[4] - pc[4] : c[4] - c[1], k = ch >= 0 ? "u" : "d";
-    document.getElementById("ohlc").innerHTML = `<span><b>${dl(c[0])}</b></span><span><b>始</b>${fmt(c[1])}</span><span><b>高</b><span class="u">${fmt(c[2])}</span></span><span><b>安</b><span class="d">${fmt(c[3])}</span></span><span><b>終</b>${fmt(c[4])}</span><span class="${k}">${ch >= 0 ? "+" : "−"}${Math.abs(ch).toLocaleString("ja-JP", {maximumFractionDigits: c[4] >= 1000 ? 0 : c[4] >= 100 ? 2 : 3})}</span>`;
-    document.querySelectorAll("#tf button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tf === CH.tf));
+      ctx.textAlign = "left"; ctx.font = F_; });
+
+    /* 価格のタグ */
+    const used = [];  /* 価格タグが重ならないように、近い時はずらす */
+    const tag = (v, bg, fg, label, dash) => { if (v == null || v < lo || v > hi) return; const y = Math.round(Y(v)) + .5;
+      ctx.setLineDash(dash || [2, 3]); ctx.strokeStyle = bg; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W - PR, y); ctx.stroke(); ctx.setLineDash([]);
+      let ly = y; for (let k = 0; k < 8; k++) { const hit = used.find(u => Math.abs(u - ly) < 20); if (hit == null) break; ly = hit + (ly >= hit ? 20 : -20); }
+      ly = Math.max(10, Math.min(H - PB - 10, ly)); used.push(ly);
+      ctx.fillStyle = bg; ctx.fillRect(W - PR + 1, ly - 10, PR - 2, 20); ctx.fillStyle = fg; ctx.font = FB; ctx.fillText(label, W - PR + 5, ly); ctx.font = F_; };
+    if (pos) { tag(tp, "#3ccf91", "#06130d", "利確 " + pf(tp), [5, 4]); tag(sl, "#e8964a", "#160d04", "損切 " + pf(sl), [5, 4]); tag(pos.price, "#9aa0a8", "#0b0c0f", "建値 " + pf(pos.price), [5, 4]); }
+    const ba = (window._liveBA || {})[D.symbol];
+    if (ba && CH.off === 0) { tag(ba.bid, COL.dn, "#fff", pf(ba.bid)); tag(ba.ask, COL.up, "#fff", pf(ba.ask)); }
+    else tag(price, COL.cur, "#0b0c0f", pf(price));
+
+    /* 十字線 */
+    let hi_i = n - 1;
+    if (CH.cross) { const i = Math.max(0, Math.min(n - 1, Math.floor(CH.cross.x / cw))), x = crisp(X(i)), y = Math.max(PT, Math.min(PH, CH.cross.y)), v = hi - (y - PT) / (PH - PT) * (hi - lo);
+      hi_i = i; ctx.setLineDash([4, 4]); ctx.strokeStyle = COL.cross; ctx.beginPath(); ctx.moveTo(x, PT); ctx.lineTo(x, H - PB); ctx.moveTo(0, crisp(y)); ctx.lineTo(W - PR, crisp(y)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = COL.tagBg; ctx.fillRect(W - PR + 1, y - 10, PR - 2, 20); ctx.fillStyle = "#fff"; ctx.fillText(pf(v), W - PR + 6, y);
+      const lab = fullTime(cs[i][0], tf); ctx.font = F_; const tw = ctx.measureText(lab).width + 14, lx = Math.max(0, Math.min(W - PR - tw, x - tw / 2));
+      ctx.fillStyle = COL.tagBg; ctx.fillRect(lx, H - PB + 2, tw, PB - 4); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(lab, lx + tw / 2, H - PB / 2); ctx.textAlign = "left"; }
+
+    /* 上の数値（始・高・安・終・出来高・BID/ASK） */
+    const c = cs[hi_i], pc = cs[hi_i - 1] || all[start + hi_i - 1], ch = pc ? c[4] - pc[4] : c[4] - c[1], k = ch >= 0 ? "u" : "d";
+    document.getElementById("ohlc").innerHTML = `<span><b>${fullTime(c[0], tf)}</b></span><span><b>始</b>${pf(c[1])}</span><span><b>高</b><span class="u">${pf(c[2])}</span></span><span><b>安</b><span class="d">${pf(c[3])}</span></span><span><b>終</b>${pf(c[4])}</span><span class="${k}">${ch >= 0 ? "+" : "−"}${window._pxf(Math.abs(ch), c[4])}（${pc ? (ch / pc[4] * 100).toFixed(2) : "0.00"}%）</span>${hasVol ? `<span><b>出来高</b>${fmtV(c[5] || 0)}</span>` : ""}`;
+    const fa = maF[hi_i], sa = maS[hi_i];
+    document.getElementById("lgF").textContent = `${C.fast_period}本 ${fa != null ? pf(fa) : "—"}`;
+    document.getElementById("lgS").textContent = `${C.slow_period}本 ${sa != null ? pf(sa) : "—"}`;
+    const baEl = document.getElementById("ba");
+    if (baEl) baEl.innerHTML = ba ? `<span><b>BID</b><span class="d">${pf(ba.bid)}</span></span><span><b>ASK</b><span class="u">${pf(ba.ask)}</span></span><span><b>スプレッド</b>${window._pxf(ba.ask - ba.bid, ba.ask)}</span>` : "";
+    const rb = document.getElementById("gReset"); if (rb) rb.hidden = CH.off === 0;
   }
   window._drawChart = draw;
   new ResizeObserver(draw).observe(wrap);
   document.getElementById("tf").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; CH.tf = b.dataset.tf; CH.off = 0; CH.cross = null; draw(); window.liveCandles && window.liveCandles(); });
-  const pts = new Map(); let start = null, moved = false;
+  const rb = document.getElementById("gReset"); if (rb) { rb.addEventListener("pointerdown", e => e.stopPropagation()); rb.addEventListener("click", e => { e.stopPropagation(); CH.off = 0; CH.cross = null; draw(); }); }
+  const pts = new Map(); let st0 = null, moved = false, scrub = false;
   const rel = e => { const r = wrap.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  wrap.addEventListener("pointerdown", e => { wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e)); moved = false;
-    start = { off: CH.off, n: CH.n[CH.tf], p: rel(e), d: pts.size === 2 ? Math.abs([...pts.values()][0].x - [...pts.values()][1].x) : 0 }; });
+  wrap.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest("#gReset")) return; try { wrap.setPointerCapture(e.pointerId); } catch (_) {} pts.set(e.pointerId, rel(e)); moved = false; scrub = false;
+    const v = [...pts.values()]; st0 = { off: CH.off, n: CH.n[CH.tf], p: rel(e), d: v.length === 2 ? Math.abs(v[0].x - v[1].x) : 0 }; });
   wrap.addEventListener("pointermove", e => { const p = rel(e);
     if (!pts.has(e.pointerId)) { if (e.pointerType === "mouse") { CH.cross = p; draw(); } return; }
-    pts.set(e.pointerId, p); const W = wrap.clientWidth - PR, cw = W / CH.n[CH.tf];
-    if (pts.size === 2) { const v = [...pts.values()], d = Math.abs(v[0].x - v[1].x); if (start.d > 10) { CH.n[CH.tf] = Math.round(Math.max(12, Math.min(400, start.n * start.d / Math.max(10, d)))); moved = true; draw(); } return; }
-    const dx = p.x - start.p.x; if (Math.abs(dx) > 6 || moved) { moved = true; if (CH.cross) CH.cross = null; CH.off = Math.round(start.off + dx / cw); draw(); } });
-  const up = e => { const was = pts.has(e.pointerId); pts.delete(e.pointerId);
-    if (was && !moved && e.pointerType !== "mouse") { const p = rel(e); CH.cross = CH.cross ? null : p; draw(); }
-    if (pts.size === 1) { const v = [...pts.values()][0]; start = { off: CH.off, n: CH.n[CH.tf], p: v, d: 0 }; } };
+    pts.set(e.pointerId, p); const cw = (wrap.clientWidth - PR) / CH.n[CH.tf];
+    if (pts.size === 2) { const v = [...pts.values()], d = Math.abs(v[0].x - v[1].x); if (st0.d > 10) { CH.n[CH.tf] = Math.round(Math.max(15, Math.min(500, st0.n * st0.d / Math.max(10, d)))); moved = true; draw(); } return; }
+    if (CH.cross && e.pointerType !== "mouse" && !moved) { if (Math.abs(p.x - st0.p.x) > 4 || Math.abs(p.y - st0.p.y) > 4) scrub = true; CH.cross = p; draw(); return; }  /* 十字線を出したまま指でなぞる */
+    const dx = p.x - st0.p.x; if (Math.abs(dx) > 6 || moved) { moved = true; CH.off = Math.round(st0.off + dx / cw); draw(); } });
+  const up = e => { if (e.target.closest && e.target.closest("#gReset") && !pts.has(e.pointerId)) return; const was = pts.has(e.pointerId); pts.delete(e.pointerId);
+    if (was && !moved && !scrub && e.pointerType !== "mouse") { const p = rel(e); CH.cross = CH.cross ? null : p; draw(); }
+    if (pts.size === 1) { const v = [...pts.values()][0]; st0 = { off: CH.off, n: CH.n[CH.tf], p: v, d: 0 }; } };
   wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up);
   wrap.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { CH.cross = null; draw(); } });
-  wrap.addEventListener("wheel", e => { e.preventDefault(); CH.n[CH.tf] = Math.round(Math.max(12, Math.min(400, CH.n[CH.tf] * (e.deltaY > 0 ? 1.15 : 0.87)))); draw(); }, { passive: false });
+  wrap.addEventListener("wheel", e => { e.preventDefault(); CH.n[CH.tf] = Math.round(Math.max(15, Math.min(500, CH.n[CH.tf] * (e.deltaY > 0 ? 1.15 : 0.87)))); draw(); }, { passive: false });
 }
 window._drawChart();
+
 }
 
 function renderSel() {
@@ -419,15 +487,28 @@ document.getElementById("coins").addEventListener("click", e => { const b = e.ta
 async function livePrice() {
   const s = window._sym; if (!s) return;
   try { const j = await (await fetch("https://api.coin.z.com/public/v1/ticker?symbol=" + s, {cache: "no-store"})).json();
-    const p = Number(j.data[0].last); if (p) { livePx[s] = p; window._liveOK = true; renderSel(); } } catch (e) {}
+    const t = j.data[0], p = Number(t.last); if (p) { livePx[s] = p; (window._liveBA = window._liveBA || {})[s] = { bid: Number(t.bid), ask: Number(t.ask) }; window._liveOK = true; renderSel(); } } catch (e) {}
 }
 window.liveCandles = () => liveCandles();
 async function liveCandles() {
   const s = window._sym; if (!s) return;
-  const tf = window._chart && window._chart.tf === "1h" ? "1hour" : "15min";
-  const ds = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10).replace(/-/g, "");
-  try { const j = await (await fetch(`https://api.coin.z.com/public/v1/klines?symbol=${s}&interval=${tf}&date=${ds}`, {cache: "no-store"})).json();
-    liveKl[s + "|" + tf] = j.data.map(k => [Number(k.openTime), Number(k.open), Number(k.high), Number(k.low), Number(k.close)]); window._liveOK = true; renderSel(); } catch (e) {}
+  const map = { "1m": "1min", "5m": "5min", "15m": "15min", "1h": "1hour", "4h": "4hour", "1d": "1day" };
+  const tf = (window._chart && window._chart.tf) || "15m", itv = map[tf];
+  const jst = new Date(Date.now() + 3 * 36e5);   /* GMOの日付の区切りは朝6時（UTC+3時間の日付） */
+  const ymd = d => d.toISOString().slice(0, 10).replace(/-/g, "");
+  const dates = (itv === "4hour" || itv === "1day") ? [String(jst.getUTCFullYear() - 1), String(jst.getUTCFullYear())]
+    : itv === "1min" ? [ymd(jst)] : [ymd(new Date(jst - 864e5)), ymd(jst)];
+  const key = s + "|" + itv;
+  window._fetched = window._fetched || {};
+  for (const d of dates) {
+    if (d !== dates[dates.length - 1] && window._fetched[key + d]) continue;  /* 過去の日は1回だけ */
+    try { const j = await (await fetch(`https://api.coin.z.com/public/v1/klines?symbol=${s}&interval=${itv}&date=${d}`, {cache: "no-store"})).json();
+      if (j.status !== 0 || !j.data) continue;
+      liveKl[key] = mergeK(liveKl[key] || [], j.data.map(k => [Number(k.openTime), Number(k.open), Number(k.high), Number(k.low), Number(k.close), Number(k.volume || 0)]));
+      window._fetched[key + d] = true; window._liveOK = true;
+    } catch (e) {}
+  }
+  renderSel();
 }
 async function load() {
   try {

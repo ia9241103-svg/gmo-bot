@@ -988,7 +988,8 @@ def write_market(cfg, bots, state, margin):
             c15 = bot.client.klines(bot.cfg["symbol"], "15min", days=1)[-192:]
         except Exception as ex:
             log(f"15分足の取得に失敗: {ex!r}")
-        conv = lambda ks: [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"])] for k in ks]
+        conv = lambda ks: [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"]),
+                            float(k.get("volume") or 0)] for k in ks]
         out_bots.append({
             "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
             "price": bot.last_price, "position": bot.position, "pending": bot.pending, "gemini": bot.last_gemini,
