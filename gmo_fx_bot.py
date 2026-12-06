@@ -47,6 +47,9 @@ DEFAULT_CONFIG = {
     "entry_order": "limit",       # 新規注文: "limit"=板を見て指値 / "market"=成行
     "limit_wait_runs": 2,         # 指値が約定しない時、何回まで待つか
     "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）
+    "storm_move_pct": 3.0,        # 嵐モード: どれかの銘柄が2時間でこれ以上動いたら
+    "storm_cooldown_h": 3,        #           この時間は新規注文を止める（決済は続ける）
+    "max_same_side": 2,           # 同じ向き（買い/売り）のポジションはこの数まで
     "gemini_filter": "off",       # 売買の前に Gemini Hydrogen に聞く: "veto"=見送りの判断に従う / "advisory"=意見を記録するだけ / "off"             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
     "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
     "poll_seconds": 60,           # 価格チェック間隔
@@ -596,6 +599,14 @@ class Bot:
         if self.day_total() <= -self.cfg["daily_max_loss_jpy"]:
             log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_total():,.0f}円）")
             return
+        if getattr(self, "storm", False):
+            log(f"{self.cfg['symbol']} 嵐モード中のため新規注文を見送り")
+            return
+        peers = getattr(self, "peers", [])
+        same = sum(1 for b in peers if b is not self and ((b.position and b.position["side"] == side) or (b.pending and b.pending["side"] == side)))
+        if same >= self.cfg.get("max_same_side", 2):
+            log(f"{self.cfg['symbol']} 同じ向きのポジションが{same}つあるため見送り")
+            return
         op = gemini_trade_opinion(self.cfg, side, self.last_candles, price)
         if op:
             self.last_gemini = {**op, "side": side, "time": datetime.now(JST).strftime("%m/%d %H:%M")}
@@ -692,7 +703,12 @@ class Bot:
                 lo = min([float(c["low"]) for c in seen] + [price])
                 trailed = sl != sl_tp_prices({**self.position, "peak": None}, self.cfg)[0]
                 if (lo <= sl) if buy else (hi >= sl):
-                    self.close(sl, "トレーリング決済" if trailed else "損切り", market=False)
+                    # 暴落で損切り価格を大きく突き抜けていたら、その分だけ不利に約定したことにする
+                    beyond = (sl - lo) if buy else (hi - sl)
+                    fill = sl - beyond / 2 if buy else sl + beyond / 2
+                    if beyond <= sl * 0.005:
+                        fill = sl
+                    self.close(fill, "トレーリング決済" if trailed else "損切り", market=False)
                 elif (hi >= tp) if buy else (lo <= tp):
                     self.close(tp, "利確", market=False)
                 else:
@@ -807,6 +823,29 @@ def run_once(cfg, client):
     base_day, base_total = state["day_pnl"], state["total_pnl"]
     for bot in bots:
         bot.day_total = lambda: base_day + sum(b.day_pnl for b in bots)
+        bot.peers = bots
+
+    # 嵐モード: どれかの銘柄（とBTC）が直近2時間で storm_move_pct% 以上動いたら、しばらく新規注文を止める
+    now_ms = int(time.time() * 1000)
+    storm_until = state.get("storm_until", 0)
+    checks = {b.cfg["symbol"] for b in bots} | {"BTC_JPY"}
+    for sym in checks:
+        try:
+            k = client.klines(sym, "15min", days=1)[-9:]
+            if len(k) >= 2:
+                hi = max(float(x["high"]) for x in k)
+                lo = min(float(x["low"]) for x in k)
+                mv = (hi - lo) / lo * 100
+                if mv >= cfg.get("storm_move_pct", 3.0):
+                    if storm_until < now_ms:
+                        notify(cfg, f"🌪 嵐モード: {sym.replace('_JPY', '')} が2時間で{mv:.1f}%動いたため、{cfg.get('storm_cooldown_h', 3)}時間は新規注文を止めます（決済は続けます）")
+                    storm_until = max(storm_until, now_ms + int(cfg.get("storm_cooldown_h", 3) * 3_600_000))
+                    log(f"嵐モード: {sym} 2時間の値幅 {mv:.1f}%")
+        except Exception as ex:
+            log(f"嵐チェック失敗 {sym}: {ex!r}")
+    state["storm_until"] = storm_until
+    for bot in bots:
+        bot.storm = storm_until > now_ms
 
     if not cfg["dry_run"]:
         for bot in bots:
@@ -909,7 +948,7 @@ def write_market(cfg, bots, state, margin):
         "day_pnl": state["day_pnl"], "total_pnl": state["total_pnl"],
         "equity": state.get("equity_history", []), "margin": margin, "error": state.get("last_error"),
         "virtual_capital_jpy": cfg["virtual_capital_jpy"], "daily_max_loss_jpy": cfg["daily_max_loss_jpy"],
-        "bots": out_bots,
+        "bots": out_bots, "storm_until": state.get("storm_until", 0),
     }
     with open(os.path.join(HERE, "data.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
