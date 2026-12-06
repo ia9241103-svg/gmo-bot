@@ -198,18 +198,6 @@ class GmoClient:
         return self.public_get("/v1/orderbooks", {"symbol": symbol})
 
 
-def book_fill(book, side, size):
-    """板を上から順に食べた時の平均約定価格（買いは売り板 asks、売りは買い板 bids）。足りなければ None"""
-    levels = book.get("asks" if side == "BUY" else "bids") or []
-    left, cost = float(size), 0.0
-    for lv in levels:
-        q = min(left, float(lv["size"]))
-        cost += q * float(lv["price"])
-        left -= q
-        if left <= 1e-12:
-            return cost / float(size)
-    return None
-
     def klines(self, symbol, interval, days=3):
         """直近 days 日分のローソク足（古い順、重複除去）"""
         out = {}
@@ -265,6 +253,19 @@ def book_fill(book, side, size):
     def cancel_close_orders(self, symbol):
         """未約定の決済注文（損切りの逆指値など）を取り消す"""
         return self.private("POST", "/v1/cancelBulkOrder", body={"symbols": [symbol], "settleType": "CLOSE"})
+
+
+def book_fill(book, side, size):
+    """板を上から順に食べた時の平均約定価格（買いは売り板 asks、売りは買い板 bids）。足りなければ None"""
+    levels = book.get("asks" if side == "BUY" else "bids") or []
+    left, cost = float(size), 0.0
+    for lv in levels:
+        q = min(left, float(lv["size"]))
+        cost += q * float(lv["price"])
+        left -= q
+        if left <= 1e-12:
+            return cost / float(size)
+    return None
 
 
 def fmt_price(p, tick="1"):
