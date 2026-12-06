@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GMO FX Bot</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#06222e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 取引端末。数字が主役、静かで正確
+   IDEA: 証券会社のトレード画面（板と足と建玉）
+   PICTURE: 移動平均線つきローソク足チャート
+   COLOUR and TYPE: 深いインク地、氷色の線、ピンクで要点、上昇緑・下落赤 / Space Grotesk + Inter + Noto Sans JP
+   LAYOUT: 価格→チャート→指標→建玉と条件→資金推移→ログ */
+:root{color-scheme:light dark;--bg:light-dark(#eef6f9,#06222e);--panel:light-dark(#ffffff,#0b2f3d);--line:light-dark(#cfe3ea,#16455a);--ink:light-dark(#06222e,#e6f4f8);--mute:light-dark(#4d6b77,#8fb3c1);--ice:light-dark(#1b8fb8,#7fd3ee);--hot:#ff2e7e;--up:light-dark(#0e9f6e,#2fd39a);--dn:light-dark(#d93a4a,#ff6b7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:"Space Grotesk",Inter,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wrap{max-width:1100px;margin:0 auto;padding:16px max(3vw,12px) 40px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.lbl{font-size:13px;color:var(--mute)}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
+.pair{font:600 15px "Space Grotesk",sans-serif;letter-spacing:.02em}
+.px{font-size:clamp(34px,8vw,48px);font-weight:600;line-height:1.05}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;border:1px solid currentColor;margin-left:8px;vertical-align:2px}
+.sig{font-size:15px;margin-top:4px}
+</style>
+<div class="top">
+  <div>
+    <div class="pair">BTC/JPY レバレッジ <span id="mode" class="badge"></span></div>
+    <div class="px num" id="px">-</div>
+    <div class="sig" id="sig"></div>
+  </div>
+  <div class="lbl" style="text-align:right"><div id="upd"></div><div id="live"></div></div>
+</div>
+<div id="err"></div>
+
+<style>
+.chart{padding:10px 6px 4px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute);padding:0 10px 6px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
+</style>
+<div class="card chart">
+  <div class="legend">
+    <span>1時間足</span>
+    <span><i style="background:var(--hot)"></i>短期線 <b id="lgF"></b></span>
+    <span><i style="background:var(--ice)"></i>長期線 <b id="lgS"></b></span>
+    <span id="lgPos" hidden><i style="background:var(--mute)"></i>建値・損切り・利確</span>
+  </div>
+  <div class="fig"><svg id="cv" role="img" aria-label="BTC/JPYの1時間足チャートと移動平均線"></svg></div>
+</div>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.kpi .v{font-size:clamp(20px,4.5vw,26px);font-weight:600;margin-top:2px}
+.kpi .s{font-size:12px;color:var(--mute)}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="kpis" id="kpis"></div>
+
+<style>
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:700px){.two{grid-template-columns:1fr}}
+h2{font:600 16px "Space Grotesk","Noto Sans JP",sans-serif;margin:0 0 10px}
+.rows div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+.rows div:last-child{border:0}
+.rule{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.rule:last-child{border:0}
+.rule .tag{font-style:normal;font-weight:600;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;font-size:12px}
+.meter{height:8px;border-radius:4px;background:var(--line);position:relative;margin:8px 0 4px;overflow:hidden}
+.meter span{position:absolute;top:0;bottom:0}
+</style>
+<div class="two">
+  <div class="card">
+    <h2>いまのポジション</h2>
+    <div id="pos"></div>
+  </div>
+  <div class="card">
+    <h2>売買条件</h2>
+    <div id="rules"></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:12px">
+  <h2>資金の推移</h2>
+  <div class="fig" style="min-height:200px"><svg id="eq" role="img" aria-label="資金の推移"></svg></div>
+</div>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:12px;color:var(--mute);font-weight:500}
+td.r,th.r{text-align:right}
+</style>
+<div class="card" style="margin-top:12px">
+  <h2>取引ログ</h2>
+  <div class="scroll" id="log"></div>
+</div>
+
+<p class="lbl" style="margin-top:14px">損益は概算です（手数料・レバレッジ手数料は含みません）。このページは1分ごとに自動で最新になります。ボット本体は数分〜1時間おきに動きます。</p>
+</div>
+
+<script>
+{
+function render(D) {
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const yen = (v, sign) => (sign && v > 0 ? "+" : v < 0 ? "−" : "") + Math.round(Math.abs(v)).toLocaleString("ja-JP") + "円";
+const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+const C = D.config, live = D.mode === "LIVE";
+const closes = D.candles.map(c => c[4]);
+const sma = (n, i) => i + 1 < n ? null : closes.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n;
+const F = closes.map((_, i) => sma(C.fast_period, i)), S = closes.map((_, i) => sma(C.slow_period, i));
+const last = closes.length - 1, f = F[last], s = S[last];
+const price = D.price ?? closes[last];
+const pos = D.position;
+const upnl = pos ? (pos.side === "BUY" ? price - pos.price : pos.price - price) * pos.size : 0;
+
+$("mode").textContent = live ? "本番" : "仮想取引";
+$("mode").style.color = live ? "var(--hot)" : "var(--ice)";
+$("px").textContent = Math.round(price).toLocaleString("ja-JP");
+$("upd").textContent = "ボット更新 " + D.updated + "（" + ago(D.updated) + "）";
+$("lgF").textContent = C.fast_period + "本"; $("lgS").textContent = C.slow_period + "本";
+if (D.error) $("err").innerHTML = `<div class="card" style="border-color:var(--dn);margin-bottom:12px"><b class="dn">エラー</b> ${esc(D.error)}</div>`;
+if (f && s) {
+  const gap = (f - s) / s * 100;
+  $("sig").innerHTML = (f > s ? `<span class="up">▲ 上昇トレンド</span>` : `<span class="dn">▼ 下降トレンド</span>`)
+    + ` <span class="lbl">短期線が長期線の${f > s ? "上" : "下"} ${Math.abs(gap).toFixed(2)}%。${f > s ? "下に抜けたら売り" : "上に抜けたら買い"}サイン</span>`;
+}
+
+const tr = D.trades || [];
+const pnls = tr.filter(t => t.action === "CLOSE" && t.pnl_jpy !== "").map(t => Number(t.pnl_jpy));
+const wins = pnls.filter(x => x > 0).length;
+const cap = C.virtual_capital_jpy;
+const eqNow = live && D.margin ? Number(D.margin.actualProfitLoss) : cap + D.total_pnl + upnl;
+const k = [
+  ["資金", yen(eqNow), live ? "時価評価総額" : `元手 ${yen(cap)} から <span class="${cls(eqNow - cap)}">${yen(eqNow - cap, 1)}</span>`],
+  ["今日の損益", `<span class="${cls(D.day_pnl)}">${yen(D.day_pnl, 1)}</span>`, `上限 −${yen(C.daily_max_loss_jpy)}`],
+  ["累計の損益", `<span class="${cls(D.total_pnl)}">${yen(D.total_pnl, 1)}</span>`, "確定分"],
+  ["勝率", pnls.length ? Math.round(wins / pnls.length * 100) + "%" : "−", `${wins}勝${pnls.length - wins}敗`]
+];
+$("kpis").innerHTML = k.map(([l, v, sub]) => `<div class="card kpi"><div class="lbl">${l}</div><div class="v num">${v}</div><div class="s">${sub}</div></div>`).join("");
+
+const sl = pos ? pos.price * (1 + (pos.side === "BUY" ? -1 : 1) * C.stop_loss_pct / 100) : null;
+const tp = pos ? pos.price * (1 + (pos.side === "BUY" ? 1 : -1) * C.take_profit_pct / 100) : null;
+if (pos) {
+  $("lgPos").hidden = false;
+  const span = Math.abs(tp - sl), at = Math.min(100, Math.max(0, Math.abs(price - sl) / span * 100));
+  $("pos").innerHTML = `<div class="rows">
+    <div><span class="lbl">向き</span><b class="${pos.side === "BUY" ? "up" : "dn"}">${pos.side === "BUY" ? "買い" : "売り"} ${pos.size} BTC</b></div>
+    <div><span class="lbl">建値</span><span class="num">${yen(pos.price)}</span></div>
+    <div><span class="lbl">含み損益</span><b class="num ${cls(upnl)}">${yen(upnl, 1)}</b></div>
+    <div><span class="lbl">損切り</span><span class="num dn">${yen(sl)}</span></div>
+    <div><span class="lbl">利確</span><span class="num up">${yen(tp)}</span></div></div>
+    <div class="meter"><span style="left:0;width:${at}%;background:${upnl >= 0 ? "var(--up)" : "var(--dn)"}"></span></div>
+    <div class="lbl" style="display:flex;justify-content:space-between"><span>損切り</span><span>利確</span></div>`;
+} else {
+  $("pos").innerHTML = `<p style="margin:0 0 6px;font-size:17px">ノーポジション</p><p class="lbl" style="margin:0">次の売買サインを待っています。サインが出ると ${C.size} BTC で${C.allow_short ? "買い・売りの両方から" : "買いから"}入ります。</p>`;
+}
+
+const R = [
+  ["買", "var(--up)", `${C.fast_period}本線が${C.slow_period}本線を<b>下から上に抜けたら買い</b>`],
+  ["売", "var(--dn)", C.allow_short ? `<b>上から下に抜けたら売り</b>（買い持ちなら決済して売り）` : `上から下に抜けたら買いを決済（売りからは入らない）`],
+  ["損", "var(--dn)", `建値から<b>−${C.stop_loss_pct}%で損切り</b>（${live ? "取引所に逆指値を置くので24時間有効" : "本番では取引所に逆指値を置き24時間有効"}）`],
+  ["利", "var(--up)", `建値から<b>+${C.take_profit_pct}%で利確</b>（約5分おきに確認）`],
+  ["守", "var(--ice)", `1回 ${C.size} BTC・1日の損失 ${yen(C.daily_max_loss_jpy)} で停止`]
+];
+$("rules").innerHTML = R.map(([t, c, x]) => `<div class="rule"><i class="tag" style="background:${c};color:var(--bg)">${t}</i><span>${x}</span></div>`).join("");
+
+const fmtT = ms => { const t = new Date(ms); return `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}時`; };
+const drawChart = () => {
+  const sv = $("cv"), W = sv.clientWidth, H = sv.clientHeight, small = W < 520;
+  const n = small ? Math.min(48, D.candles.length) : D.candles.length, off = D.candles.length - n;
+  const cs = D.candles.slice(off), pl = 8, pr = small ? 62 : 80, pt = 10, pb = 22;
+  let lo = Math.min(...cs.map(c => c[3])), hi = Math.max(...cs.map(c => c[2]));
+  [sl, tp, price].forEach(v => { if (v) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  const padv = (hi - lo) * 0.06; lo -= padv; hi += padv;
+  const x = i => pl + (i + 0.5) * (W - pl - pr) / n, y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+  const bw = Math.max(1.5, (W - pl - pr) / n * 0.62);
+  let g = "";
+  for (let j = 0; j <= 4; j++) { const v = lo + (hi - lo) * j / 4, yy = y(v);
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="2 4"/>`
+      + `<text x="${W - pr + 6}" y="${yy + 4}" font-size="11" fill="var(--mute)">${(v / 1e4).toFixed(small ? 0 : 1)}万</text>`; }
+  const step = small ? 12 : 24;
+  cs.forEach((c, i) => { if ((i + off) % step === 0) g += `<text x="${x(i)}" y="${H - 6}" font-size="11" fill="var(--mute)" text-anchor="middle">${fmtT(c[0])}</text>`; });
+  cs.forEach((c, i) => { const col = c[4] >= c[1] ? "var(--up)" : "var(--dn)", top = y(Math.max(c[1], c[4])), bot = y(Math.min(c[1], c[4]));
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}"/><rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${col}"/>`; });
+  const path = arr => arr.slice(off).map((v, i) => v == null ? "" : `${x(i)},${y(v)}`).filter(Boolean).join(" ");
+  g += `<polyline points="${path(S)}" fill="none" stroke="var(--ice)" stroke-width="2"/><polyline points="${path(F)}" fill="none" stroke="var(--hot)" stroke-width="2"/>`;
+  const hl = (v, col, lab) => { const yy = y(v); g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="${col}" stroke-dasharray="6 4"/><rect x="${W - pr + 2}" y="${yy - 9}" width="${pr - 4}" height="18" rx="3" fill="${col}"/><text x="${W - pr + 6}" y="${yy + 4}" font-size="11" font-weight="600" fill="var(--bg)">${lab}</text>`; };
+  if (pos) { hl(tp, "var(--up)", "利確"); hl(sl, "var(--dn)", "損切り"); hl(pos.price, "var(--mute)", "建値"); }
+  hl(price, "var(--hot)", (price / 1e4).toFixed(1) + "万");
+  sv.innerHTML = g;
+};
+window._ro1 && window._ro1.disconnect(); window._ro1 = new ResizeObserver(drawChart); window._ro1.observe($("cv"));
+
+const drawEq = () => {
+  const sv = $("eq"), W = sv.clientWidth, H = sv.clientHeight, e = D.equity;
+  if (e.length < 2) { sv.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="14" fill="var(--mute)">データがたまるとグラフが表示されます</text>`; return; }
+  const vs = e.map(p => p[1]); let lo = Math.min(...vs, cap), hi = Math.max(...vs, cap); const pd = Math.max((hi - lo) * 0.1, 500); lo -= pd; hi += pd;
+  const pl = 6, pr = 70, x = i => pl + i / (e.length - 1) * (W - pl - pr), y = v => 8 + (hi - v) / (hi - lo) * (H - 30);
+  const pts = vs.map((v, i) => `${x(i)},${y(v)}`).join(" "), up = vs[vs.length - 1] >= cap, col = up ? "var(--up)" : "var(--dn)";
+  sv.innerHTML = `<line x1="${pl}" x2="${W - pr}" y1="${y(cap)}" y2="${y(cap)}" stroke="var(--mute)" stroke-dasharray="4 4"/>${Math.abs(y(cap) - y(vs[vs.length - 1])) > 16 ? `<text x="${W - pr + 6}" y="${y(cap) + 4}" font-size="11" fill="var(--mute)">元手</text>` : ""}`
+    + `<polygon points="${x(0)},${y(cap)} ${pts} ${x(e.length - 1)},${y(cap)}" fill="${col}" opacity=".15"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2"/>`
+    + `<text x="${W - pr + 6}" y="${y(vs[vs.length - 1]) + 4}" font-size="11" font-weight="600" fill="${col}">${(vs[vs.length - 1] / 1e4).toFixed(1)}万</text>`
+    + `<text x="${pl}" y="${H - 4}" font-size="11" fill="var(--mute)">${esc(e[0][0])}</text><text x="${W - pr}" y="${H - 4}" font-size="11" fill="var(--mute)" text-anchor="end">${esc(e[e.length - 1][0])}</text>`;
+};
+window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq); window._ro2.observe($("eq"));
+
+$("log").innerHTML = tr.length ? `<table><thead><tr><th>日時</th><th>内容</th><th class="r">価格</th><th class="r">損益</th></tr></thead><tbody>`
+  + tr.slice(-20).reverse().map(t => { const p = t.pnl_jpy === "" ? null : Number(t.pnl_jpy);
+    const what = (t.action === "OPEN" ? "新規" : "決済") + (t.side === "BUY" ? "買い" : "売り") + (t.action === "CLOSE" ? `（${esc(t.reason)}）` : "");
+    return `<tr><td class="num">${esc(t.time_jst.slice(5, 16).replace("T", " ").replace("-", "/"))}</td><td>${what}</td><td class="r num">${yen(Number(t.price))}</td><td class="r num ${p == null ? "" : cls(p)}">${p == null ? "" : yen(p, 1)}</td></tr>`; }).join("")
+  + `</tbody></table>` : `<p class="lbl" style="margin:0">まだ取引はありません。売買サインが出ると、ここに記録されます。</p>`;
+
+}
+
+const ago = s => { const t = new Date(s.replace(" ", "T") + ":00+09:00"); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "たった今" : m < 60 ? m + "分前" : Math.floor(m / 60) + "時間" + (m % 60) + "分前"; };
+const parseCSV = txt => { const L = txt.trim().split(/\r?\n/); if (L.length < 2) return []; const h = L[0].split(","); return L.slice(1).map(l => { const v = l.split(","); const o = {}; h.forEach((k, i) => o[k] = v[i] ?? ""); return o; }); };
+async function load() {
+  try {
+    const q = "?t=" + Date.now();
+    const d = await (await fetch("data.json" + q, {cache: "no-store"})).json();
+    try { const r = await fetch("trades.csv" + q, {cache: "no-store"}); d.trades = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.trades = []; }
+    render(d);
+  } catch (e) { document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">データを読み込めませんでした。少し待ってから開き直してください。</div>'; }
+}
+async function livePrice() {
+  try {
+    const r = await fetch("https://api.coin.z.com/public/v1/ticker?symbol=BTC_JPY", {cache: "no-store"});
+    const j = await r.json(); const p = Number(j.data[0].last);
+    if (p) { document.getElementById("px").textContent = Math.round(p).toLocaleString("ja-JP"); document.getElementById("live").textContent = "価格はリアルタイム（10秒ごと）"; }
+  } catch (e) {}
+}
+load(); setInterval(load, 60000);
+livePrice(); setInterval(livePrice, 10000);
+}
+</script>
+</body>
+</html>
