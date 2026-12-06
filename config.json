@@ -12,5 +12,19 @@
   "dry_run": true,
   "log_csv": "trades.csv",
   "ntfy_topic": "",
-  "virtual_capital_jpy": 1000000
+  "virtual_capital_jpy": 1000000,
+  "notional_jpy": 700000,
+  "symbols": [
+    "BTC_JPY",
+    "ETH_JPY",
+    "XRP_JPY",
+    "SOL_JPY",
+    "DOGE_JPY",
+    "LTC_JPY",
+    "BCH_JPY",
+    "ADA_JPY",
+    "LINK_JPY",
+    "DOT_JPY",
+    "ATOM_JPY"
+  ]
 }

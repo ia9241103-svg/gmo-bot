@@ -1,30 +1,46 @@
 #!/usr/bin/env python3
 """
-戦略の自動調整（毎日・ウォークフォワード方式＋仮想取引の実績分析）
+毎日の分析と自己改善（複数銘柄・ウォークフォワード方式）
 
-1. GMOコインの過去 N 日分のローソク足を取得
-2. 前半（学習期間）で、いろいろな設定の成績を計算し、一番良い設定を探す
-3. 後半（検証期間・学習に使っていない）で、その設定と今の設定を比べる
-4. 検証期間でも「今の設定より良く」かつ「プラス」の時だけ config.json を書き換える
-
-コスト: スプレッド（往復）とレバレッジ手数料（建玉を持っている時間に比例）を差し引く
-変えないもの: dry_run（本番/仮想）、注文量 size、1日の損失上限
+1. GMOコインでレバレッジ取引できる候補銘柄の、過去 DAYS 日分のローソク足を取得
+2. 銘柄ごとの「今のスプレッド」を測り、レバレッジ手数料と合わせてコストに入れる
+3. 前半（学習期間）で 銘柄 × 足 × 移動平均 × 損切り・利確 × 売りの有無 を総当たり
+4. 学習で上位の設定を、学習に使っていない直近 TEST_DAYS 日で答え合わせ
+5. 仮想取引の実績も分析し、はっきり良い時だけ config.json を書き換える
+   - ポジションを持っている間は銘柄を変えない
+   - 変えないもの: dry_run（本番/仮想）、1回の金額 notional_jpy、1日の損失上限
 """
 
+import csv
 import itertools
 import json
 import os
-import sys
 import time
 from datetime import datetime, timedelta
 
 from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify
 
+DAYS = 90
+TEST_DAYS = 30
+LEV_FEE_PCT_PER_DAY = 0.04   # レバレッジ手数料（%/日）
+MIN_TRADES = 6               # 学習期間でこれ未満しか取引しない設定は信用しない
+MAX_SPREAD_PCT = 0.5         # これよりスプレッドが広い銘柄は候補から外す
+TOP_CHECK = 10               # 学習の上位いくつを検証期間で確かめるか
+DEFAULT_SYMBOLS = "BTC_JPY,ETH_JPY,XRP_JPY,SOL_JPY,DOGE_JPY,LTC_JPY,BCH_JPY,ADA_JPY,LINK_JPY,DOT_JPY,ATOM_JPY"
+
+PARAMS = {
+    "interval": os.environ.get("OPT_INTERVALS", "15min,1hour").split(","),
+    "fast_period": [5, 9, 12],
+    "slow_period": [20, 26, 40],
+    "stop_loss_pct": [1.0, 2.0, 3.0],
+    "take_profit_pct": [2.0, 4.0, 6.0],
+    "allow_short": [True, False],
+}
+INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
 _SMA = {}
 
 
 def sma_series(c, n):
-    """移動平均を一度だけ計算して使い回す（高速化）"""
     key = (id(c), n)
     if key not in _SMA:
         out, run = [None] * len(c), 0.0
@@ -37,22 +53,6 @@ def sma_series(c, n):
         _SMA[key] = out
     return _SMA[key]
 
-DAYS = 90
-TEST_DAYS = 30
-SPREAD_PCT = 0.07          # 往復のスプレッド（%）。GMOコインのBTC/JPYで実測 約4,800円/710万円
-LEV_FEE_PCT_PER_DAY = 0.04  # レバレッジ手数料（%/日）
-MIN_TRADES = 6             # 学習期間でこれ未満の取引しかない設定は信用しない
-
-GRID = {
-    "interval": os.environ.get("OPT_INTERVALS", "15min,1hour").split(","),
-    "fast_period": [5, 9, 12],
-    "slow_period": [20, 26, 40],
-    "stop_loss_pct": [1.0, 2.0, 3.0],
-    "take_profit_pct": [2.0, 4.0, 6.0],
-    "allow_short": [True, False],
-}
-INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
-
 
 def fetch(client, symbol, interval, days):
     out = {}
@@ -64,24 +64,22 @@ def fetch(client, symbol, interval, days):
                 out[int(k["openTime"])] = (float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"]))
         except GmoApiError:
             pass
-        time.sleep(0.12)  # レート制限に配慮
+        time.sleep(0.07)
     ts = sorted(out)
-    return [(t,) + out[t] for t in ts][:-1]  # 最後の未確定足を除く
+    return [(t,) + out[t] for t in ts][:-1]
 
 
-def simulate(c, p, size, start=0, end=None):
-    """c: [(t,o,h,l,c)], 学習/検証区間 [start,end) で取引した結果"""
+def simulate(c, p, notional, spread_pct, start=0, end=None):
+    """c: [(t,o,h,l,c)]。区間 [start,end) で1回 notional 円分ずつ取引した結果（円）"""
     end = len(c) if end is None else end
-    closes = [x[4] for x in c]
     F, S = sma_series(c, p["fast_period"]), sma_series(c, p["slow_period"])
     hours = INTERVAL_H[p["interval"]]
-    pos = None
-    pnls = []
+    pos, pnls = None, []
 
     def exit_(px, bars):
-        notional = pos["price"] * size
-        gross = (px - pos["price"]) * size * (1 if pos["side"] == "BUY" else -1)
-        cost = notional * SPREAD_PCT / 100 + notional * LEV_FEE_PCT_PER_DAY / 100 * (bars * hours / 24)
+        units = notional / pos["price"]
+        gross = (px - pos["price"]) * units * (1 if pos["side"] == "BUY" else -1)
+        cost = notional * spread_pct / 100 + notional * LEV_FEE_PCT_PER_DAY / 100 * (bars * hours / 24)
         pnls.append(gross - cost)
 
     for i in range(max(start, p["slow_period"] + 1), end):
@@ -107,10 +105,10 @@ def simulate(c, p, size, start=0, end=None):
                 pos = None
             if not pos and (sig == "BUY" or p["allow_short"]):
                 pos = {"side": sig, "price": cl, "i": i}
-    if pos:
-        exit_(closes[end - 1], end - 1 - pos["i"])
+    if pos and end > 0:
+        exit_(c[end - 1][4], end - 1 - pos["i"])
 
-    eq, peak, mdd = 0.0, 0.0, 0.0
+    eq = peak = mdd = 0.0
     for x in pnls:
         eq += x
         peak = max(peak, eq)
@@ -121,13 +119,18 @@ def simulate(c, p, size, start=0, end=None):
 
 
 def score(r):
-    # 利益を重視しつつ、最大ドローダウンが大きい設定は割り引く
     return r["pnl"] + 0.5 * r["max_dd"]
 
 
+def split_index(c):
+    cut = (datetime.now(JST) - timedelta(days=TEST_DAYS)).timestamp() * 1000
+    for i, x in enumerate(c):
+        if x[0] >= cut:
+            return i
+    return len(c)
+
+
 def analyze_live(cfg):
-    """仮想（または本番）取引の実績を分析する"""
-    import csv
     path = os.path.join(HERE, cfg["log_csv"])
     rows = list(csv.DictReader(open(path, encoding="utf-8"))) if os.path.exists(path) else []
     closes = [r for r in rows if r["action"] == "CLOSE" and r["pnl_jpy"] not in ("", None)]
@@ -144,107 +147,146 @@ def analyze_live(cfg):
     return {"all": stat(closes), "last7": stat(last7)}
 
 
-def split_index(c):
-    cut = (datetime.now(JST) - timedelta(days=TEST_DAYS)).timestamp() * 1000
-    for i, x in enumerate(c):
-        if x[0] >= cut:
-            return i
-    return len(c)
+def label(p):
+    return (f"{p['symbol'].replace('_JPY', '')} {'15分' if p['interval'] == '15min' else '1時間'}足 "
+            f"{p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% "
+            f"{'売あり' if p['allow_short'] else '買のみ'}")
 
 
 def main():
     cfg = load_config()
     client = GmoClient()
-    keys = list(GRID)
+    notional = cfg.get("notional_jpy") or cfg["size"] * 7_000_000
+    keys = ["symbol"] + list(PARAMS)
     current = {k: cfg[k] for k in keys}
+
+    # 候補銘柄（取引所が扱っているレバレッジ銘柄だけ）
+    wanted = os.environ.get("OPT_SYMBOLS") or ",".join(cfg.get("symbols", [])) or DEFAULT_SYMBOLS
+    try:
+        listed = {r["symbol"] for r in client.symbols()}
+    except Exception:
+        listed = set(wanted.split(","))
+    symbols = [s for s in wanted.split(",") if s in listed]
+    if current["symbol"] not in symbols:
+        symbols.insert(0, current["symbol"])
+
+    # スプレッドを測る（往復コスト = ask と bid の差）
+    spreads = {}
+    for sym in symbols:
+        try:
+            t = client.ticker(sym)
+            ask, bid = float(t["ask"]), float(t["bid"])
+            spreads[sym] = max(0.02, (ask - bid) / ((ask + bid) / 2) * 100)
+        except Exception:
+            spreads[sym] = 0.1
+    usable = [s for s in symbols if spreads[s] <= MAX_SPREAD_PCT or s == current["symbol"]]
+    print("スプレッド(%):", {s: round(v, 3) for s, v in spreads.items()}, flush=True)
+
+    intervals = sorted(set(PARAMS["interval"]) | {current["interval"]})
     data = {}
-    for itv in sorted(set(GRID["interval"]) | {current["interval"]}):
-        print(f"{itv} の過去{DAYS}日分を取得中…", flush=True)
-        data[itv] = fetch(client, cfg["symbol"], itv, DAYS)
-        print(f"  {len(data[itv])}本", flush=True)
+    for sym in usable:
+        for itv in intervals:
+            c = fetch(client, sym, itv, DAYS)
+            if len(c) > 100:
+                data[(sym, itv)] = c
+        print(f"{sym}: 取得完了", flush=True)
+
+    # ポジションを持っている間は銘柄を変えない
+    state = {}
+    sp = os.path.join(HERE, "state.json")
+    if os.path.exists(sp):
+        state = json.load(open(sp, encoding="utf-8"))
+    holding = bool(state.get("position"))
+    cand_symbols = [current["symbol"]] if holding else usable
 
     results = []
-    for combo in itertools.product(*GRID.values()):
-        p = dict(zip(keys, combo))
-        if p["fast_period"] >= p["slow_period"] or p["take_profit_pct"] < p["stop_loss_pct"]:
-            continue
-        c = data[p["interval"]]
-        k = split_index(c)
-        tr = simulate(c, p, cfg["size"], 0, k)
-        if tr["trades"] < MIN_TRADES:
-            continue
-        results.append((score(tr), p, tr))
+    for sym in cand_symbols:
+        for combo in itertools.product(*PARAMS.values()):
+            p = dict(zip(PARAMS, combo))
+            p = {"symbol": sym, **p}
+            if (sym, p["interval"]) not in data:
+                continue
+            if p["fast_period"] >= p["slow_period"] or p["take_profit_pct"] < p["stop_loss_pct"]:
+                continue
+            c = data[(sym, p["interval"])]
+            tr = simulate(c, p, notional, spreads[sym], 0, split_index(c))
+            if tr["trades"] >= MIN_TRADES:
+                results.append((score(tr), p, tr))
     results.sort(key=lambda x: x[0], reverse=True)
 
-    cur_c = data[current["interval"]]
-    ck = split_index(cur_c)
-    cur_train = simulate(cur_c, current, cfg["size"], 0, ck)
-    cur_test = simulate(cur_c, current, cfg["size"], ck)
+    cur_c = data.get((current["symbol"], current["interval"]))
+    if cur_c:
+        ck = split_index(cur_c)
+        cur_train = simulate(cur_c, current, notional, spreads[current["symbol"]], 0, ck)
+        cur_test = simulate(cur_c, current, notional, spreads[current["symbol"]], ck)
+    else:
+        cur_train = cur_test = {"pnl": 0, "trades": 0, "win_rate": 0, "max_dd": 0}
 
-    # 上位5つを検証期間で確認し、一番良かったものを候補にする
     top = []
-    for s, p, tr in results[:5]:
-        c = data[p["interval"]]
-        te = simulate(c, p, cfg["size"], split_index(c))
-        top.append((p, tr, te))
+    for s_, p, tr in results[:TOP_CHECK]:
+        c = data[(p["symbol"], p["interval"])]
+        top.append((p, tr, simulate(c, p, notional, spreads[p["symbol"]], split_index(c))))
     best = max(top, key=lambda x: score(x[2])) if top else None
 
+    # 銘柄ごとの一番良い成績（参考表示用）
+    per_symbol = {}
+    for s_, p, tr in results:
+        if p["symbol"] not in per_symbol:
+            c = data[(p["symbol"], p["interval"])]
+            per_symbol[p["symbol"]] = {"params": p, "train": tr,
+                                       "test": simulate(c, p, notional, spreads[p["symbol"]], split_index(c))}
+
     live = analyze_live(cfg)
-    # 毎日入れ替わってブレないように、はっきり良い時だけ乗り換える
-    margin = max(cfg["size"] * 100_000, abs(cur_test["pnl"]) * 0.15)   # 0.1 BTCなら1万円
+    margin = max(notional * 0.014, abs(cur_test["pnl"]) * 0.15)   # 70万円分なら約1万円
     if live["last7"]["trades"] >= 3 and live["last7"]["pnl"] > 0 and cur_test["pnl"] > 0:
-        margin *= 2  # 今の設定が実績でも勝っている時は、さらに慎重に
+        margin *= 2
     adopt = (os.environ.get("OPT_REPORT_ONLY") != "1" and bool(best) and best[0] != current
              and best[2]["pnl"] > 0 and score(best[2]) > score(cur_test) + margin)
+
     report = {
         "run_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
-        "days": DAYS, "test_days": TEST_DAYS, "spread_pct": SPREAD_PCT,
+        "days": DAYS, "test_days": TEST_DAYS, "notional_jpy": round(notional),
+        "spreads": {s: round(v, 3) for s, v in spreads.items()}, "holding": holding,
         "lev_fee_pct_per_day": LEV_FEE_PCT_PER_DAY, "tested": len(results),
-        "current": {"params": current, "train": cur_train, "test": cur_test},
-        "top": [{"params": p, "train": tr, "test": te} for p, tr, te in top],
+        "current": {"params": current, "label": label(current), "train": cur_train, "test": cur_test},
+        "top": [{"params": p, "label": label(p), "train": tr, "test": te} for p, tr, te in top],
+        "per_symbol": {k: {**v, "label": label(v["params"])} for k, v in per_symbol.items()},
         "live": live, "margin": round(margin),
-        "adopted": adopt,
-        "new_params": best[0] if adopt else None,
+        "adopted": adopt, "new_params": best[0] if adopt else None,
     }
     with open(os.path.join(HERE, "optimize_report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1)
 
-    def line(name, x):
-        return f"{name}: 学習 {x['train']['pnl']:+,}円 / 検証 {x['test']['pnl']:+,}円（{x['test']['trades']}回, 勝率{x['test']['win_rate']}%）"
+    print(f"\n試した設定: {len(results)}通り（{len(cand_symbols)}銘柄）")
+    print(f"今: {label(current)} 学習 {cur_train['pnl']:+,} / 検証 {cur_test['pnl']:+,}")
+    for p, tr, te in top:
+        print(f"候補: {label(p)} 学習 {tr['pnl']:+,} / 検証 {te['pnl']:+,}（{te['trades']}回 勝率{te['win_rate']}%）")
+    for k, v in per_symbol.items():
+        print(f"銘柄別ベスト {k}: 検証 {v['test']['pnl']:+,}")
 
-    print(f"\n試した設定: {len(results)}通り")
-    print(line("今の設定", report["current"]))
-    for i, t in enumerate(report["top"], 1):
-        print(line(f"候補{i} {t['params']}", t))
-
+    l7 = live["last7"]
     if adopt:
         path = os.path.join(HERE, "config.json")
-        with open(path, encoding="utf-8") as f:
-            raw = json.load(f)
+        raw = json.load(open(path, encoding="utf-8"))
         raw.update(best[0])
         with open(path, "w", encoding="utf-8") as f:
             json.dump(raw, f, indent=2, ensure_ascii=False)
             f.write("\n")
-        msg = (f"🔧 戦略を自動調整しました\n{best[0]['interval']}足 SMA{best[0]['fast_period']}/{best[0]['slow_period']} "
-               f"損切り{best[0]['stop_loss_pct']}% 利確{best[0]['take_profit_pct']}% 売り{'あり' if best[0]['allow_short'] else 'なし'}\n"
-               f"直近{TEST_DAYS}日の検証: {best[2]['pnl']:+,}円（今の設定 {cur_test['pnl']:+,}円）")
-        print("\n" + msg)
-        notify(cfg, msg)
-        import csv
         lp = os.path.join(HERE, "changes.csv")
         new = not os.path.exists(lp)
         with open(lp, "a", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             if new:
                 w.writerow(["date", "before", "after", "test_before", "test_after", "live7_pnl"])
-            fmt = lambda p: f"{p['interval']} {p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% {'売あり' if p['allow_short'] else '買のみ'}"
-            w.writerow([report["run_at"], fmt(current), fmt(best[0]), cur_test["pnl"], best[2]["pnl"], live["last7"]["pnl"]])
+            w.writerow([report["run_at"], label(current), label(best[0]), cur_test["pnl"], best[2]["pnl"], l7["pnl"]])
+        msg = (f"🔧 自己改善: 設定を切り替えました\n{label(current)}\n→ {label(best[0])}\n"
+               f"直近{TEST_DAYS}日の検証 {cur_test['pnl']:+,}円 → {best[2]['pnl']:+,}円")
     else:
-        l7 = live["last7"]
-        msg = (f"🔍 毎日の分析: 今の設定を維持\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）\n"
+        msg = (f"🔍 毎日の分析: 今の設定を維持（{label(current)}）\n"
+               f"仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）\n"
                f"過去データ検証 直近{TEST_DAYS}日 {cur_test['pnl']:+,}円")
-        print("\n" + msg)
-        notify(cfg, msg)
+    print("\n" + msg)
+    notify(cfg, msg)
 
 
 if __name__ == "__main__":

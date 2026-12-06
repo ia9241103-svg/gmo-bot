@@ -22,10 +22,10 @@ concurrency:
 jobs:
   optimize:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: 過去90日で設定を検証・調整
+      - name: 複数銘柄×過去90日で設定を検証・調整
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           OPT_INTERVALS: ${{ github.event.inputs.intervals || '15min,1hour' }}

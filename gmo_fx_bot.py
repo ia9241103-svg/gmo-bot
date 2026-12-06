@@ -35,7 +35,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 DEFAULT_CONFIG = {
     "symbol": "BTC_JPY",          # レバレッジ銘柄（BTC_JPY, ETH_JPY など）
-    "size": 0.01,                 # 1回の注文数量（BTC_JPYの最小は0.01）
+    "size": 0.01,                 # 1回の注文数量（notional_jpy が無い時だけ使う）
+    "notional_jpy": 0,            # 1回の注文を金額で指定（例 700000 = 約70万円分）。0なら size を使う
     "interval": "1hour",          # ローソク足: 1min,5min,10min,15min,30min,1hour
     "fast_period": 9,             # 短期SMA
     "slow_period": 26,            # 長期SMA
@@ -163,6 +164,9 @@ class GmoClient:
     def exchange_open(self):
         return self.public_get("/v1/status")["status"] == "OPEN"
 
+    def symbols(self):
+        return self.public_get("/v1/symbols")
+
     def ticker(self, symbol):
         return self.public_get("/v1/ticker", {"symbol": symbol})[0]
 
@@ -198,12 +202,12 @@ class GmoClient:
         return self.private("POST", "/v1/closeBulkOrder", body={
             "symbol": symbol, "side": close_side, "executionType": "MARKET", "size": str(size)})
 
-    def place_stop(self, symbol, position_side, size, price):
+    def place_stop(self, symbol, position_side, size, price, tick="1"):
         """取引所側に損切りの逆指値（STOP）決済注文を置く。ボットが止まっていても約定する"""
         close_side = "SELL" if position_side == "BUY" else "BUY"
         return self.private("POST", "/v1/closeBulkOrder", body={
             "symbol": symbol, "side": close_side, "executionType": "STOP",
-            "price": fmt_price(price), "size": str(size)})
+            "price": fmt_price(price, tick), "size": str(size)})
 
     def active_orders(self, symbol):
         data = self.private("GET", "/v1/activeOrders", {"symbol": symbol, "page": 1, "count": 100})
@@ -214,9 +218,17 @@ class GmoClient:
         return self.private("POST", "/v1/cancelBulkOrder", body={"symbols": [symbol], "settleType": "CLOSE"})
 
 
-def fmt_price(p):
-    """呼値に合わせて丸める（円建ての主要銘柄は1円、安い銘柄は小数3桁）"""
-    return str(int(round(p))) if p >= 1000 else f"{p:.3f}"
+def fmt_price(p, tick="1"):
+    """呼値（tick）に合わせて丸める"""
+    from decimal import Decimal, ROUND_HALF_UP
+    t = Decimal(str(tick))
+    return str((Decimal(str(p)) / t).quantize(Decimal(1), ROUND_HALF_UP) * t)
+
+
+def floor_step(x, step):
+    from decimal import Decimal, ROUND_DOWN
+    st = Decimal(str(step))
+    return float((Decimal(str(x)) / st).quantize(Decimal(1), ROUND_DOWN) * st)
 
 
 INTERVAL_MS = {"1min": 60_000, "5min": 300_000, "10min": 600_000, "15min": 900_000,
@@ -294,6 +306,24 @@ class Bot:
             log("⚠ 買いと売りの建玉が混在しています。手動で整理してください。")
         self.position = {"side": side, "size": size, "price": avg}
 
+    def rule(self):
+        """銘柄ごとの最小数量・刻み・呼値"""
+        if getattr(self, "_rule", None) is None:
+            self._rule = {"minOrderSize": "0.01", "sizeStep": "0.01", "tickSize": "1"}
+            try:
+                for r in self.client.symbols():
+                    if r["symbol"] == self.cfg["symbol"]:
+                        self._rule = r
+            except Exception as e:
+                log(f"銘柄情報の取得に失敗（既定値で続行）: {e!r}")
+        return self._rule
+
+    def order_size(self, price):
+        if not self.cfg.get("notional_jpy"):
+            return self.cfg["size"]
+        r = self.rule()
+        return max(float(r["minOrderSize"]), floor_step(self.cfg["notional_jpy"] / price, r["sizeStep"]))
+
     def ensure_stop(self):
         """本番: 建玉に損切りの逆指値が付いていなければ取引所に出す"""
         if self.cfg["dry_run"] or not self.position:
@@ -302,7 +332,8 @@ class Bot:
         if any(o.get("settleType") == "CLOSE" and o.get("executionType") == "STOP" for o in orders):
             return
         sl, _ = sl_tp_prices(self.position, self.cfg)
-        self.client.place_stop(self.cfg["symbol"], self.position["side"], self.position["size"], sl)
+        self.client.place_stop(self.cfg["symbol"], self.position["side"], self.position["size"], sl,
+                               self.rule().get("tickSize", "1"))
         log(f"取引所に損切りの逆指値を設定 @ {sl:,.0f}")
 
     def record_external_close(self, prev):
@@ -321,7 +352,7 @@ class Bot:
         if self.day_pnl <= -self.cfg["daily_max_loss_jpy"]:
             log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_pnl:,.0f}円）")
             return
-        size = self.cfg["size"]
+        size = self.order_size(price)
         if not self.cfg["dry_run"]:
             self.client.market_order(self.cfg["symbol"], side, size)
             time.sleep(2)

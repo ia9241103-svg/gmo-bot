@@ -43,7 +43,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,"Noto S
 </style>
 <div class="top">
   <div>
-    <div class="pair">BTC/JPY レバレッジ <span id="mode" class="badge"></span></div>
+    <div class="pair"><span id="pair">-</span> レバレッジ <span id="mode" class="badge"></span></div>
     <div class="px num" id="px">-</div>
     <div class="sig" id="sig"></div>
   </div>
@@ -149,7 +149,9 @@ const upnl = pos ? (pos.side === "BUY" ? price - pos.price : pos.price - price) 
 
 $("mode").textContent = live ? "本番" : "仮想取引";
 $("mode").style.color = live ? "var(--hot)" : "var(--ice)";
-$("px").textContent = Math.round(price).toLocaleString("ja-JP");
+window._sym = D.symbol;
+$("pair").textContent = D.symbol.replace("_", "/");
+$("px").textContent = pxf(price);
 $("upd").textContent = "ボット更新 " + D.updated + "（" + ago(D.updated) + "）";
 $("lgF").textContent = C.fast_period + "本"; $("lgS").textContent = C.slow_period + "本";
 if (D.error) $("err").innerHTML = `<div class="card" style="border-color:var(--dn);margin-bottom:12px"><b class="dn">エラー</b> ${esc(D.error)}</div>`;
@@ -178,11 +180,11 @@ if (pos) {
   
   const span = Math.abs(tp - sl), at = Math.min(100, Math.max(0, Math.abs(price - sl) / span * 100));
   $("pos").innerHTML = `<div class="rows">
-    <div><span class="lbl">向き</span><b class="${pos.side === "BUY" ? "up" : "dn"}">${pos.side === "BUY" ? "買い" : "売り"} ${pos.size} BTC</b></div>
-    <div><span class="lbl">建値</span><span class="num">${yen(pos.price)}</span></div>
+    <div><span class="lbl">向き</span><b class="${pos.side === "BUY" ? "up" : "dn"}">${pos.side === "BUY" ? "買い" : "売り"} ${pos.size} ${esc(D.symbol.split("_")[0])}</b></div>
+    <div><span class="lbl">建値</span><span class="num">${pxf(pos.price)}円</span></div>
     <div><span class="lbl">含み損益</span><b class="num ${cls(upnl)}">${yen(upnl, 1)}</b></div>
-    <div><span class="lbl">損切り</span><span class="num dn">${yen(sl)}</span></div>
-    <div><span class="lbl">利確</span><span class="num up">${yen(tp)}</span></div></div>
+    <div><span class="lbl">損切り</span><span class="num dn">${pxf(sl)}円</span></div>
+    <div><span class="lbl">利確</span><span class="num up">${pxf(tp)}円</span></div></div>
     <div class="meter"><span style="left:0;width:${at}%;background:${upnl >= 0 ? "var(--up)" : "var(--dn)"}"></span></div>
     <div class="lbl" style="display:flex;justify-content:space-between"><span>損切り</span><span>利確</span></div>`;
 } else {
@@ -205,7 +207,7 @@ if (!window._chartBound) { window._chartBound = true;
   const CH = window._chart, cv = document.getElementById("gc"), wrap = document.getElementById("gwrap"), ctx = cv.getContext("2d");
   const COL = { bg: "#0f1520", grid: "#1b2533", txt: "#7d8899", up: "#ff5a64", dn: "#3ea6ff", f: "#ff4fa0", s: "#58d0ff", cur: "#f0a93b", ink: "#e8eef6" };
   const PR = 66, PB = 24, PT = 10;
-  const fmt = n => Math.round(n).toLocaleString("ja-JP");
+  const fmt = n => window._pxf(n);
   const tl = ms => { const t = new Date(ms); return `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`; };
   const dl = ms => { const t = new Date(ms); return `${t.getMonth() + 1}/${t.getDate()} ${tl(ms)}`; };
   let G = null;
@@ -313,6 +315,7 @@ window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq
         ${best ? `<div><span class="lbl">ほかの候補で最良</span>${pn(best.test.pnl)}</div>` : ""}
         <div><span class="lbl">判定</span><b>${O.adopted ? "より良い設定に切り替えました" : "今の設定を維持"}</b></div>
       </div>
+      ${O.per_symbol ? `<h2 style="margin-top:14px;font-size:14px">銘柄ごとの成績（直近${O.test_days}日・各銘柄のベスト設定）</h2>` + Object.entries(O.per_symbol).sort((a, b) => b[1].test.pnl - a[1].test.pnl).map(([k, v]) => `<div class="rows"><div><span>${esc(k.replace("_JPY", ""))}${k === D.symbol ? ' <span class="lbl">使用中</span>' : ""}</span>${pn(v.test.pnl)}</div></div>`).join("") : ""}
       <p class="lbl" style="margin:8px 0 0">${O.tested}通りの設定を、スプレッドとレバレッジ手数料込みで比較。乗り換えは、検証で ${yen(O.margin || 0)} 以上良い時だけ。</p>
       ${ch.length ? `<h2 style="margin-top:14px;font-size:14px">変更の履歴</h2>` + ch.map(c => `<div class="lbl" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="num">${esc(c.date)}</span><br>${esc(c.before)} → <b style="color:var(--ink)">${esc(c.after)}</b></div>`).join("") : ""}`;
   }
@@ -320,11 +323,12 @@ window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq
 $("log").innerHTML = tr.length ? `<table><thead><tr><th>日時</th><th>内容</th><th class="r">価格</th><th class="r">損益</th></tr></thead><tbody>`
   + tr.slice(-20).reverse().map(t => { const p = t.pnl_jpy === "" ? null : Number(t.pnl_jpy);
     const what = (t.action === "OPEN" ? "新規" : "決済") + (t.side === "BUY" ? "買い" : "売り") + (t.action === "CLOSE" ? `（${esc(t.reason)}）` : "");
-    return `<tr><td class="num">${esc(t.time_jst.slice(5, 16).replace("T", " ").replace("-", "/"))}</td><td>${what}</td><td class="r num">${yen(Number(t.price))}</td><td class="r num ${p == null ? "" : cls(p)}">${p == null ? "" : yen(p, 1)}</td></tr>`; }).join("")
+    return `<tr><td class="num">${esc(t.time_jst.slice(5, 16).replace("T", " ").replace("-", "/"))}</td><td>${what}</td><td class="r num">${pxf(Number(t.price))}</td><td class="r num ${p == null ? "" : cls(p)}">${p == null ? "" : yen(p, 1)}</td></tr>`; }).join("")
   + `</tbody></table>` : `<p class="lbl" style="margin:0">まだ取引はありません。売買サインが出ると、ここに記録されます。</p>`;
 
 }
 
+const pxf = window._pxf = v => { const a = Math.abs(v), d = a >= 1000 ? 0 : a >= 100 ? 2 : a >= 1 ? 3 : 5; return Number(v).toLocaleString("ja-JP", {minimumFractionDigits: d, maximumFractionDigits: d}); };
 const ago = s => { const t = new Date(s.replace(" ", "T") + ":00+09:00"); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "たった今" : m < 60 ? m + "分前" : Math.floor(m / 60) + "時間" + (m % 60) + "分前"; };
 const parseCSV = txt => { const L = txt.trim().split(/\r?\n/); if (L.length < 2) return []; const h = L[0].split(","); return L.slice(1).map(l => { const v = l.split(","); const o = {}; h.forEach((k, i) => o[k] = v[i] ?? ""); return o; }); };
 async function load() {
@@ -340,9 +344,9 @@ async function load() {
 }
 async function livePrice() {
   try {
-    const r = await fetch("https://api.coin.z.com/public/v1/ticker?symbol=BTC_JPY", {cache: "no-store"});
+    const r = await fetch("https://api.coin.z.com/public/v1/ticker?symbol=" + (window._sym || "BTC_JPY"), {cache: "no-store"});
     const j = await r.json(); const p = Number(j.data[0].last);
-    if (p) { document.getElementById("px").textContent = Math.round(p).toLocaleString("ja-JP"); document.getElementById("live").textContent = "価格はリアルタイム（10秒ごと）"; }
+    if (p) { document.getElementById("px").textContent = window._pxf(p); document.getElementById("live").textContent = "価格はリアルタイム（10秒ごと）"; }
   } catch (e) {}
 }
 load(); setInterval(load, 60000);
