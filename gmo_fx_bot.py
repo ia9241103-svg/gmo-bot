@@ -917,6 +917,38 @@ def backtest(cfg, candles):
 
 
 # ----------------------------------------------------------------------------
+def account_check(client, cfg):
+    """GMOコインとの連携確認（注文は出さない・金額は返さない）"""
+    items, ok = [], True
+    if not (client.api_key and client.api_secret):
+        return {"ok": False, "items": [{"name": "APIキー", "ok": False, "detail": "GitHubにAPIキーが登録されていません"}],
+                "checked_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M")}
+    tests = [("取引所の稼働", lambda: client.exchange_open() or (_ for _ in ()).throw(GmoApiError("メンテナンス中"))),
+             ("余力情報の取得", client.margin)]
+    for e in portfolio(cfg):
+        tests += [(f"{e['symbol']} 建玉一覧", lambda s=e["symbol"]: client.open_positions(s)),
+                  (f"{e['symbol']} 有効注文一覧", lambda s=e["symbol"]: client.active_orders(s))]
+    funds = None
+    for name, fn in tests:
+        try:
+            r = fn()
+            if name == "余力情報の取得":
+                funds = float((r or {}).get("availableAmount", 0))
+            items.append({"name": name, "ok": True, "detail": ""})
+        except Exception as ex:
+            ok = False
+            msg = str(ex)
+            hint = ("APIキーの権限が足りません" if "ERR-5003" in msg or "permission" in msg.lower() or "5003" in msg
+                    else "APIキーかシークレットが違います" if "ERR-5010" in msg or "5010" in msg or "ERR-5009" in msg
+                    else msg[:120])
+            items.append({"name": name, "ok": False, "detail": hint})
+    if funds is not None:
+        items.append({"name": "取引余力", "ok": funds > 0,
+                      "detail": "あり" if funds > 0 else "0円（入金かレバレッジ取引の審査待ち）"})
+    return {"ok": ok, "funds_ok": bool(funds and funds > 0), "items": items,
+            "checked_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M")}
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
     cfg = load_config()
@@ -955,6 +987,9 @@ def main():
             lines.append("（保有資産の内訳は、APIキーに「資産残高を取得」の権限がないため取得できません）")
         notify(cfg, "💴 GMOコインの資産\n" + "\n".join(lines))
         print("資産をスマホに通知しました（金額はログに出していません）")
+    elif cmd == "check_json":
+        r = account_check(client, cfg)
+        print(json.dumps({k: v for k, v in r.items()}, ensure_ascii=False))
     elif cmd == "check":
         # APIキーの動作確認（注文は出さない。金額は公開ログに出さない）
         ok = True

@@ -13,4 +13,4 @@ jobs:
         env:
           GMO_API_KEY: ${{ secrets.GMO_API_KEY }}
           GMO_API_SECRET: ${{ secrets.GMO_API_SECRET }}
-        run: python3 gmo_fx_bot.py check
+        run: python3 gmo_fx_bot.py check && python3 gmo_fx_bot.py check_json

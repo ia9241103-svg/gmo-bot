@@ -18,7 +18,7 @@ import os
 import time
 from datetime import datetime, timedelta
 
-from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify, portfolio, STRAT_KEYS
+from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify, portfolio, STRAT_KEYS, account_check
 
 DAYS = 90
 TEST_DAYS = 30
@@ -403,7 +403,12 @@ def main():
     report_only = os.environ.get("OPT_REPORT_ONLY") == "1"
     changed = (not report_only) and sorted(map(label, new_pf)) != sorted(map(label, current_pf))
 
+    try:
+        acct = account_check(GmoClient(), cfg)
+    except Exception as ex:
+        acct = {"ok": False, "items": [{"name": "連携確認", "ok": False, "detail": str(ex)[:120]}]}
     report = {
+        "account": acct,
         "gemini": ({"model": gem.get("model"), "comment": gem.get("comment", ""), "checked": gem.get("checked", [])}
                    if gem else None),
         "run_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
@@ -446,6 +451,9 @@ def main():
     else:
         msg = (f"🔍 毎日の分析: 今の組み合わせを維持\n" + "\n".join("・" + label(p) for p in current_pf) +
                f"\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）")
+    msg += "\n\n🔗 GMO連携: " + ("OK" if acct.get("ok") else "⚠ 問題あり（" + ", ".join(i["name"] for i in acct.get("items", []) if not i["ok"]) + "）")
+    if acct.get("ok") and not acct.get("funds_ok"):
+        msg += "／取引余力0円"
     if gem and gem.get("comment"):
         msg += "\n\n🤖 Gemini: " + gem["comment"][:200]
     print("\n" + msg)
