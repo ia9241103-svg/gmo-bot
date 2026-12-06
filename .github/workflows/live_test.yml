@@ -1,0 +1,27 @@
+name: 本番注文テスト（最小数量）
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "本物の注文を出します。実行するなら yes と入力"
+        required: true
+        default: "no"
+
+concurrency:
+  group: gmo-fx-bot
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: ${{ github.event.inputs.confirm == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: 最小数量で 指値→取消→成行→逆指値→取消→決済 を確認
+        env:
+          GMO_API_KEY: ${{ secrets.GMO_API_KEY }}
+          GMO_API_SECRET: ${{ secrets.GMO_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 gmo_fx_bot.py live_test

@@ -1086,6 +1086,83 @@ def backtest(cfg, candles):
 
 
 # ----------------------------------------------------------------------------
+def live_test(client, cfg, symbol="BTC_JPY"):
+    """本番の注文の動作確認（最小数量）。最後に必ず注文を取り消し、ポジションを決済する"""
+    steps = []
+
+    def step(name, fn):
+        try:
+            r = fn()
+            steps.append(f"✓ {name}")
+            return r if r is not None else True
+        except Exception as ex:
+            steps.append(f"✕ {name}: {str(ex)[:150]}")
+            return None
+
+    def active(kind):
+        return [o for o in client.active_orders(symbol) if o.get("settleType") == kind]
+
+    ok = False
+    try:
+        m = client.margin()
+        if float(m.get("availableAmount", 0)) <= 0:
+            steps.append("✕ 取引余力が0円のため中止（入金・審査を確認）")
+            raise RuntimeError("no funds")
+        if client.open_positions(symbol) or client.active_orders(symbol):
+            steps.append(f"✕ {symbol} に既存のポジションか注文があるため中止（手動で整理してから）")
+            raise RuntimeError("busy")
+        rule = next((r for r in client.symbols() if r["symbol"] == symbol), {"minOrderSize": "0.01", "tickSize": "1"})
+        size, tick = float(rule["minOrderSize"]), rule.get("tickSize", "1")
+        b = client.orderbook(symbol)
+        bid = float(b["bids"][0]["price"])
+        # 1) 約定しない指値 → 取り消し
+        step("指値の発注（約定しない値段）", lambda: client.limit_order(symbol, "BUY", size, bid * 0.97, tick))
+        time.sleep(2)
+        step("指値が注文一覧に出る", lambda: active("OPEN") or (_ for _ in ()).throw(RuntimeError("見つからない")))
+        step("指値の取り消し", lambda: client.cancel_open_orders(symbol))
+        time.sleep(2)
+        step("指値が消えた", lambda: (not active("OPEN")) or (_ for _ in ()).throw(RuntimeError("残っている")))
+        # 2) 成行で建てる → 逆指値 → 取り消し → 決済
+        step("成行で買い（最小数量）", lambda: client.market_order(symbol, "BUY", size))
+        time.sleep(3)
+        pos = step("建玉が出る", lambda: client.open_positions(symbol) or (_ for _ in ()).throw(RuntimeError("建玉なし")))
+        if pos and pos is not True:
+            entry = float(pos[0]["price"])
+            step("損切りの逆指値を置く", lambda: client.place_stop(symbol, "BUY", size, entry * 0.97, tick))
+            time.sleep(2)
+            step("逆指値が注文一覧に出る", lambda: active("CLOSE") or (_ for _ in ()).throw(RuntimeError("見つからない")))
+            step("逆指値の取り消し", lambda: client.cancel_close_orders(symbol))
+            time.sleep(2)
+            step("成行で決済", lambda: client.close_all(symbol, "BUY", size))
+            time.sleep(3)
+        ok = all(x.startswith("✓") for x in steps)
+    except Exception:
+        pass
+    finally:
+        # 後片付け: 何があっても注文を消し、ポジションを閉じる
+        for fn in (lambda: client.cancel_open_orders(symbol), lambda: client.cancel_close_orders(symbol)):
+            try:
+                fn()
+            except Exception:
+                pass
+        try:
+            left = client.open_positions(symbol)
+            if left:
+                for p_ in left:
+                    client.close_all(symbol, p_["side"], float(p_["size"]))
+                time.sleep(3)
+            left = client.open_positions(symbol)
+            steps.append("✓ 後片付け: ポジションなし" if not left else "⚠ ポジションが残っています。GMOコインのアプリで決済してください")
+            if left:
+                ok = False
+        except Exception as ex:
+            steps.append(f"⚠ 後片付けの確認に失敗: {ex}。GMOコインのアプリで確認してください")
+            ok = False
+    notify(cfg, ("✅ 本番注文テスト成功" if ok else "⚠ 本番注文テストで問題あり") + "\n" + "\n".join(steps))
+    print("\n".join(steps))
+    return ok
+
+
 def account_check(client, cfg):
     """GMOコインとの連携確認（注文は出さない・金額は返さない）"""
     items, ok = [], True
@@ -1156,6 +1233,8 @@ def main():
             lines.append("（保有資産の内訳は、APIキーに「資産残高を取得」の権限がないため取得できません）")
         notify(cfg, "💴 GMOコインの資産\n" + "\n".join(lines))
         print("資産をスマホに通知しました（金額はログに出していません）")
+    elif cmd == "live_test":
+        sys.exit(0 if live_test(client, cfg) else 1)
     elif cmd == "check_json":
         r = account_check(client, cfg)
         print(json.dumps({k: v for k, v in r.items()}, ensure_ascii=False))
