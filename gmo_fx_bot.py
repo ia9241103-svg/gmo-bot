@@ -198,6 +198,36 @@ class GmoClient:
         return self.private("POST", "/v1/closeBulkOrder", body={
             "symbol": symbol, "side": close_side, "executionType": "MARKET", "size": str(size)})
 
+    def place_stop(self, symbol, position_side, size, price):
+        """取引所側に損切りの逆指値（STOP）決済注文を置く。ボットが止まっていても約定する"""
+        close_side = "SELL" if position_side == "BUY" else "BUY"
+        return self.private("POST", "/v1/closeBulkOrder", body={
+            "symbol": symbol, "side": close_side, "executionType": "STOP",
+            "price": fmt_price(price), "size": str(size)})
+
+    def active_orders(self, symbol):
+        data = self.private("GET", "/v1/activeOrders", {"symbol": symbol, "page": 1, "count": 100})
+        return (data or {}).get("list", [])
+
+    def cancel_close_orders(self, symbol):
+        """未約定の決済注文（損切りの逆指値など）を取り消す"""
+        return self.private("POST", "/v1/cancelBulkOrder", body={"symbols": [symbol], "settleType": "CLOSE"})
+
+
+def fmt_price(p):
+    """呼値に合わせて丸める（円建ての主要銘柄は1円、安い銘柄は小数3桁）"""
+    return str(int(round(p))) if p >= 1000 else f"{p:.3f}"
+
+
+INTERVAL_MS = {"1min": 60_000, "5min": 300_000, "10min": 600_000, "15min": 900_000,
+               "30min": 1_800_000, "1hour": 3_600_000}
+
+
+def sl_tp_prices(pos, cfg):
+    sgn = 1 if pos["side"] == "BUY" else -1
+    return (pos["price"] * (1 - sgn * cfg["stop_loss_pct"] / 100),
+            pos["price"] * (1 + sgn * cfg["take_profit_pct"] / 100))
+
 
 # ----------------------------------------------------------------------------
 # 戦略
@@ -247,6 +277,7 @@ class Bot:
         self.last_price = None
         self.total_pnl = 0.0
         self.last_candles = []
+        self.last_check_ms = None
 
     # --- 建玉の把握 ---
     def sync_position(self):
@@ -263,6 +294,28 @@ class Bot:
             log("⚠ 買いと売りの建玉が混在しています。手動で整理してください。")
         self.position = {"side": side, "size": size, "price": avg}
 
+    def ensure_stop(self):
+        """本番: 建玉に損切りの逆指値が付いていなければ取引所に出す"""
+        if self.cfg["dry_run"] or not self.position:
+            return
+        orders = self.client.active_orders(self.cfg["symbol"])
+        if any(o.get("settleType") == "CLOSE" and o.get("executionType") == "STOP" for o in orders):
+            return
+        sl, _ = sl_tp_prices(self.position, self.cfg)
+        self.client.place_stop(self.cfg["symbol"], self.position["side"], self.position["size"], sl)
+        log(f"取引所に損切りの逆指値を設定 @ {sl:,.0f}")
+
+    def record_external_close(self, prev):
+        """本番: 前回あった建玉が消えていたら、取引所の逆指値で損切りされたとして記録"""
+        sl, _ = sl_tp_prices(prev, self.cfg)
+        pnl = pnl_jpy(prev["side"], prev["price"], sl, prev["size"])
+        self.day_pnl += pnl
+        self.total_pnl += pnl
+        log(f"取引所の逆指値で決済されました @ 約{sl:,.0f} 損益(概算) {pnl:+,.0f}円")
+        notify(self.cfg, f"[LIVE] 損切り（取引所の逆指値）@ 約{sl:,.0f}円 損益 {pnl:+,.0f}円")
+        write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", prev["side"], prev["size"],
+                               round(sl), round(pnl), "損切り(取引所)"])
+
     # --- 売買 ---
     def open(self, side, price, reason):
         if self.day_pnl <= -self.cfg["daily_max_loss_jpy"]:
@@ -274,8 +327,10 @@ class Bot:
             time.sleep(2)
             self.sync_position()
             price = self.position["price"] if self.position else price
+            self.ensure_stop()
         else:
             self.position = {"side": side, "size": size, "price": price}
+        self.last_check_ms = int(time.time() * 1000)
         log(f"新規 {side} {size} @ {price:,.0f}（{reason}）")
         notify(self.cfg, f"[{self.mode}] 新規 {side} {size} @ {price:,.0f}円（{reason}）")
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "OPEN", side, size, price, "", reason])
@@ -283,6 +338,11 @@ class Bot:
     def close(self, price, reason):
         p = self.position
         if not self.cfg["dry_run"]:
+            try:
+                self.client.cancel_close_orders(self.cfg["symbol"])
+            except GmoApiError as e:
+                log(f"逆指値の取消に失敗（続行）: {e}")
+            time.sleep(1)
             self.client.close_all(self.cfg["symbol"], p["side"], p["size"])
         pnl = pnl_jpy(p["side"], p["price"], price, p["size"])
         self.day_pnl += pnl
@@ -309,15 +369,34 @@ class Bot:
         t = self.client.ticker(self.cfg["symbol"])
         price = float(t["last"])
         self.last_price = price
+        candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
+        now_ms = int(time.time() * 1000)
 
-        # 損切り・利確チェック（毎回）
+        # 損切り・利確チェック
         if self.position:
-            r = exit_reason(self.position["side"], self.position["price"], price, self.cfg)
-            if r:
-                self.close(price, r)
+            sl, tp = sl_tp_prices(self.position, self.cfg)
+            buy = self.position["side"] == "BUY"
+            if self.cfg["dry_run"]:
+                # 仮想: 前回チェック以降の高値・安値まで見て、触れていたか判定（両方なら損切り優先）
+                span = INTERVAL_MS.get(self.cfg["interval"], 3_600_000)
+                since = self.last_check_ms or now_ms
+                seen = [c for c in candles if int(c["openTime"]) + span > since]
+                hi = max([float(c["high"]) for c in seen] + [price])
+                lo = min([float(c["low"]) for c in seen] + [price])
+                if (lo <= sl) if buy else (hi >= sl):
+                    self.close(sl, "損切り")
+                elif (hi >= tp) if buy else (lo <= tp):
+                    self.close(tp, "利確")
+            else:
+                # 本番: 損切りは取引所の逆指値に任せる。利確と、逆指値が無い場合の保険をここで確認
+                r = exit_reason(self.position["side"], self.position["price"], price, self.cfg)
+                if r:
+                    self.close(price, r)
+                else:
+                    self.ensure_stop()
+        self.last_check_ms = now_ms
 
         # シグナル（新しい足が確定した時だけ）
-        candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
         closed = candles[:-1]  # 最後の足は未確定
         self.last_candles = closed
         if not closed:
@@ -377,10 +456,14 @@ def run_once(cfg, client):
     bot.position = state.get("position")
     bot.last_candle_time = state.get("last_candle_time")
     bot.total_pnl = state.get("total_pnl", 0.0)
+    bot.last_check_ms = state.get("last_check_ms")
     if state.get("day") == str(bot.day):
         bot.day_pnl = state.get("day_pnl", 0.0)
     if not cfg["dry_run"]:
+        prev = bot.position
         bot.sync_position()  # 本番は取引所の建玉を正とする
+        if prev and not bot.position:
+            bot.record_external_close(prev)
 
     log(f"定期実行: {cfg['symbol']} モード={bot.mode}")
     error = None
@@ -410,6 +493,7 @@ def run_once(cfg, client):
 
     state.update({"position": bot.position, "last_candle_time": bot.last_candle_time,
                   "day": str(bot.day), "day_pnl": bot.day_pnl, "total_pnl": bot.total_pnl,
+                  "last_check_ms": bot.last_check_ms,
                   "last_price": bot.last_price or state.get("last_price"),
                   "equity_history": hist, "last_error": error})
     with open(path, "w", encoding="utf-8") as f:
