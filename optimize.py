@@ -34,8 +34,9 @@ PARAMS = {
     "fast_period": [5, 9, 12],
     "slow_period": [20, 26, 40],
     "stop_loss_pct": [1.0, 2.0, 3.0],
-    "take_profit_pct": [2.0, 4.0, 6.0],
+    "take_profit_pct": [1.5, 2.0, 3.0, 4.0, 6.0],
     "allow_short": [True, False],
+    "trail_pct": [0.0, 1.0, 2.0],
 }
 INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
 _SMA = {}
@@ -89,11 +90,20 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
             sgn = 1 if pos["side"] == "BUY" else -1
             sl = pos["price"] * (1 - sgn * p["stop_loss_pct"] / 100)
             tp = pos["price"] * (1 + sgn * p["take_profit_pct"] / 100)
+            t = p.get("trail_pct") or 0
+            if t:  # トレーリング: 前の足までの最高値（売りなら最安値）から t% で損切りを引き上げる
+                pk = pos["peak"]
+                if sgn == 1 and pk >= pos["price"] * (1 + t / 100):
+                    sl = max(sl, pk * (1 - t / 100))
+                elif sgn == -1 and pk <= pos["price"] * (1 - t / 100):
+                    sl = min(sl, pk * (1 + t / 100))
             hit_sl = l <= sl if sgn == 1 else h >= sl
             hit_tp = h >= tp if sgn == 1 else l <= tp
             if hit_sl or hit_tp:
                 exit_(sl if hit_sl else tp, i - pos["i"])
                 pos = None
+            else:
+                pos["peak"] = max(pos["peak"], h) if sgn == 1 else min(pos["peak"], l)
         sig = None
         if F[i - 1] is not None and S[i - 1] is not None:
             if F[i - 1] <= S[i - 1] and F[i] > S[i]:
@@ -105,7 +115,7 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
                 exit_(cl, i - pos["i"])
                 pos = None
             if not pos and (sig == "BUY" or p["allow_short"]):
-                pos = {"side": sig, "price": cl, "i": i}
+                pos = {"side": sig, "price": cl, "i": i, "peak": cl}
     if pos and end > 0:
         exit_(c[end - 1][4], end - 1 - pos["i"])
 
@@ -151,14 +161,15 @@ def analyze_live(cfg):
 def label(p):
     return (f"{p['symbol'].replace('_JPY', '')} {'15分' if p['interval'] == '15min' else '1時間'}足 "
             f"{p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% "
-            f"{'売あり' if p['allow_short'] else '買のみ'}")
+            f"{'売あり' if p['allow_short'] else '買のみ'}"
+            + (f" トレール{p['trail_pct']}%" if p.get("trail_pct") else ""))
 
 
 def main():
     cfg = load_config()
     client = GmoClient()
     notional = cfg.get("notional_jpy") or cfg["size"] * 7_000_000
-    current_pf = [{k: e[k] for k in STRAT_KEYS} for e in portfolio(cfg)]
+    current_pf = [{k: e.get(k, 0.0) for k in STRAT_KEYS} for e in portfolio(cfg)]
 
     wanted = os.environ.get("OPT_SYMBOLS") or ",".join(cfg.get("symbols", [])) or DEFAULT_SYMBOLS
     try:
@@ -234,10 +245,23 @@ def main():
 
     # 新しい組み合わせを作る
     new_pf, notes = [], []
-    for e in current_pf:   # ポジションを持っている銘柄は、設定を変えずに続ける
-        if e["symbol"] in holding:
-            new_pf.append(e)
-            notes.append(f"{e['symbol']}: ポジション保有中のため設定を維持")
+    for e in current_pf:   # ポジションを持っている銘柄は、入り方は変えず、出口（利確・トレーリング）だけ見直す
+        if e["symbol"] not in holding:
+            continue
+        e = {"trail_pct": 0.0, **e}
+        base = test_of(e)
+        best_e, best_s = e, score(base[1]) if base else None
+        if base:
+            for tpv in PARAMS["take_profit_pct"]:
+                for tr in PARAMS["trail_pct"]:
+                    v = {**e, "take_profit_pct": tpv, "trail_pct": tr}
+                    if tpv < e["stop_loss_pct"] or v == e:
+                        continue
+                    r = test_of(v)
+                    if r and r[0]["pnl"] > base[0]["pnl"] and score(r[1]) > best_s:  # 学習でも検証でも上回る時だけ
+                        best_e, best_s = v, score(r[1])
+        new_pf.append(best_e)
+        notes.append(f"{e['symbol']}: ポジション保有中。" + ("出口を見直し → " + label(best_e) if best_e != e else "設定を維持"))
     ranking = sorted(per_symbol.items(), key=lambda kv: score(kv[1]["test"]), reverse=True)
     for sym, v in ranking:
         if len(new_pf) >= MAX_COINS:

@@ -43,6 +43,7 @@ DEFAULT_CONFIG = {
     "allow_short": True,          # 売りから入るか
     "stop_loss_pct": 2.0,         # 損切り（建値から何%逆行で決済）
     "take_profit_pct": 4.0,       # 利確（建値から何%順行で決済）
+    "trail_pct": 0.0,             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
     "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
     "poll_seconds": 60,           # 価格チェック間隔
     "dry_run": True,              # True: 注文を出さず記録だけ（最初は必ずTrue）
@@ -256,9 +257,25 @@ INTERVAL_MS = {"1min": 60_000, "5min": 300_000, "10min": 600_000, "15min": 900_0
 
 
 def sl_tp_prices(pos, cfg):
+    """損切り・利確の価格。トレーリングが有効なら、伸びた分だけ損切りを引き上げる"""
     sgn = 1 if pos["side"] == "BUY" else -1
-    return (pos["price"] * (1 - sgn * cfg["stop_loss_pct"] / 100),
-            pos["price"] * (1 + sgn * cfg["take_profit_pct"] / 100))
+    sl = pos["price"] * (1 - sgn * cfg["stop_loss_pct"] / 100)
+    tp = pos["price"] * (1 + sgn * cfg["take_profit_pct"] / 100)
+    t, peak = cfg.get("trail_pct") or 0, pos.get("peak")
+    if t and peak:
+        if sgn == 1 and peak >= pos["price"] * (1 + t / 100):
+            sl = max(sl, peak * (1 - t / 100))
+        elif sgn == -1 and peak <= pos["price"] * (1 - t / 100):
+            sl = min(sl, peak * (1 + t / 100))
+    return sl, tp
+
+
+def update_peak(pos, hi, lo):
+    """ポジションを持ってから一番有利だった価格を記録"""
+    if pos["side"] == "BUY":
+        pos["peak"] = max(pos.get("peak") or pos["price"], hi)
+    else:
+        pos["peak"] = min(pos.get("peak") or pos["price"], lo)
 
 
 # ----------------------------------------------------------------------------
@@ -325,7 +342,10 @@ class Bot:
         avg = sum(float(p["price"]) * float(p["size"]) for p in pos if p["side"] == side) / size
         if any(p["side"] != side for p in pos):
             log("⚠ 買いと売りの建玉が混在しています。手動で整理してください。")
+        old = self.position
         self.position = {"side": side, "size": size, "price": avg}
+        if old and old.get("side") == side and old.get("peak"):
+            self.position["peak"] = old["peak"]
 
     def rule(self):
         """銘柄ごとの最小数量・刻み・呼値"""
@@ -350,12 +370,19 @@ class Bot:
         if self.cfg["dry_run"] or not self.position:
             return
         orders = self.client.active_orders(self.cfg["symbol"])
-        if any(o.get("settleType") == "CLOSE" and o.get("executionType") == "STOP" for o in orders):
-            return
+        stops = [o for o in orders if o.get("settleType") == "CLOSE" and o.get("executionType") == "STOP"]
         sl, _ = sl_tp_prices(self.position, self.cfg)
+        tick = float(self.rule().get("tickSize", "1"))
+        if stops:
+            cur = float(stops[0].get("price") or 0)
+            better = sl > cur + tick if self.position["side"] == "BUY" else sl < cur - tick
+            if not better:
+                return
+            self.client.cancel_close_orders(self.cfg["symbol"])  # トレーリング: 逆指値を引き上げる
+            time.sleep(1)
         self.client.place_stop(self.cfg["symbol"], self.position["side"], self.position["size"], sl,
                                self.rule().get("tickSize", "1"))
-        log(f"取引所に損切りの逆指値を設定 @ {sl:,.0f}")
+        log(f"{self.cfg['symbol']} 取引所に損切りの逆指値を設定 @ {px(sl)}")
 
     def record_external_close(self, prev):
         """本番: 前回あった建玉が消えていたら、取引所の逆指値で損切りされたとして記録"""
@@ -382,6 +409,8 @@ class Bot:
             self.ensure_stop()
         else:
             self.position = {"side": side, "size": size, "price": price}
+        if self.position:
+            self.position["peak"] = self.position["price"]
         self.last_check_ms = int(time.time() * 1000)
         sym = self.cfg["symbol"].replace("_JPY", "")
         log(f"{sym} 新規 {side} {size} @ {px(price)}（{reason}）")
@@ -437,15 +466,21 @@ class Bot:
                 seen = [c for c in candles if int(c["openTime"]) + span > since]
                 hi = max([float(c["high"]) for c in seen] + [price])
                 lo = min([float(c["low"]) for c in seen] + [price])
+                trailed = sl != sl_tp_prices({**self.position, "peak": None}, self.cfg)[0]
                 if (lo <= sl) if buy else (hi >= sl):
-                    self.close(sl, "損切り")
+                    self.close(sl, "トレーリング決済" if trailed else "損切り")
                 elif (hi >= tp) if buy else (lo <= tp):
                     self.close(tp, "利確")
+                else:
+                    update_peak(self.position, hi, lo)
             else:
                 # 本番: 損切りは取引所の逆指値に任せる。利確と、逆指値が無い場合の保険をここで確認
-                r = exit_reason(self.position["side"], self.position["price"], price, self.cfg)
-                if r:
-                    self.close(price, r)
+                update_peak(self.position, price, price)
+                sl, tp = sl_tp_prices(self.position, self.cfg)
+                if (price >= tp) if buy else (price <= tp):
+                    self.close(price, "利確")
+                elif (price <= sl) if buy else (price >= sl):
+                    self.close(price, "損切り")
                 else:
                     self.ensure_stop()
         self.last_check_ms = now_ms
@@ -499,13 +534,13 @@ class Bot:
 # 1回だけ実行（GitHub Actions など、定期的に起動される環境用）
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
-STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short")
+STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct")
 
 
 def portfolio(cfg):
     """同時に動かす銘柄と、それぞれの設定の一覧"""
-    pf = cfg.get("portfolio") or [{k: cfg[k] for k in STRAT_KEYS}]
-    return [{**cfg, **p} for p in pf]
+    pf = cfg.get("portfolio") or [{k: cfg.get(k) for k in STRAT_KEYS}]
+    return [{**cfg, "trail_pct": 0.0, **p} for p in pf]
 
 
 def run_once(cfg, client):
@@ -614,9 +649,9 @@ def write_market(cfg, bots, state, margin):
             "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
             "price": bot.last_price, "position": bot.position,
             "candles": conv(bot.last_candles[-96:]), "candles_15m": conv(c15),
-            "config": {k: bot.cfg[k] for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
-                                               "allow_short", "daily_max_loss_jpy", "virtual_capital_jpy",
-                                               "notional_jpy", "size")},
+            "config": {k: bot.cfg.get(k) for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
+                                                   "allow_short", "trail_pct", "daily_max_loss_jpy", "virtual_capital_jpy",
+                                                   "notional_jpy", "size")},
         })
     out = {
         "updated": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),

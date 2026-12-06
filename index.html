@@ -181,7 +181,9 @@ const k = [
 ];
 $("kpis").innerHTML = k.map(([l, v, sub]) => `<div class="card kpi"><div class="lbl">${l}</div><div class="v num">${v}</div><div class="s">${sub}</div></div>`).join("");
 
-const sl = pos ? pos.price * (1 + (pos.side === "BUY" ? -1 : 1) * C.stop_loss_pct / 100) : null;
+let sl = pos ? pos.price * (1 + (pos.side === "BUY" ? -1 : 1) * C.stop_loss_pct / 100) : null;
+const trailing = !!(pos && C.trail_pct && pos.peak && (pos.side === "BUY" ? pos.peak >= pos.price * (1 + C.trail_pct / 100) : pos.peak <= pos.price * (1 - C.trail_pct / 100)));
+if (trailing) sl = pos.side === "BUY" ? Math.max(sl, pos.peak * (1 - C.trail_pct / 100)) : Math.min(sl, pos.peak * (1 + C.trail_pct / 100));
 const tp = pos ? pos.price * (1 + (pos.side === "BUY" ? 1 : -1) * C.take_profit_pct / 100) : null;
 if (pos) {
   
@@ -190,7 +192,7 @@ if (pos) {
     <div><span class="lbl">向き</span><b class="${pos.side === "BUY" ? "up" : "dn"}">${pos.side === "BUY" ? "買い" : "売り"} ${pos.size} ${esc(D.symbol.split("_")[0])}</b></div>
     <div><span class="lbl">建値</span><span class="num">${pxf(pos.price)}円</span></div>
     <div><span class="lbl">含み損益</span><b class="num ${cls(upnl)}">${yen(upnl, 1)}</b></div>
-    <div><span class="lbl">損切り</span><span class="num dn">${pxf(sl)}円</span></div>
+    <div><span class="lbl">${trailing ? "損切り（トレーリング中）" : "損切り"}</span><span class="num dn">${pxf(sl)}円</span></div>
     <div><span class="lbl">利確</span><span class="num up">${pxf(tp)}円</span></div></div>
     <div class="meter"><span style="left:0;width:${at}%;background:${upnl >= 0 ? "var(--up)" : "var(--dn)"}"></span></div>
     <div class="lbl" style="display:flex;justify-content:space-between"><span>損切り</span><span>利確</span></div>`;
@@ -202,8 +204,9 @@ const R = [
   ["買", "var(--up)", `${C.fast_period}本線が${C.slow_period}本線を<b>下から上に抜けたら買い</b>`],
   ["売", "var(--dn)", C.allow_short ? `<b>上から下に抜けたら売り</b>（買い持ちなら決済して売り）` : `上から下に抜けたら買いを決済（売りからは入らない）`],
   ["損", "var(--dn)", `建値から<b>−${C.stop_loss_pct}%で損切り</b>（${live ? "取引所に逆指値を置くので24時間有効" : "本番では取引所に逆指値を置き24時間有効"}）`],
+  ...(C.trail_pct ? [["追", "var(--ice)", `含み益が<b>+${C.trail_pct}%</b>を超えたら、一番有利な価格から${C.trail_pct}%の位置まで損切りを引き上げる`]] : []),
   ["利", "var(--up)", `建値から<b>+${C.take_profit_pct}%で利確</b>（約5分おきに確認）`],
-  ["守", "var(--ice)", `1回 ${C.size} BTC・1日の損失 ${yen(C.daily_max_loss_jpy)} で停止`]
+  ["守", "var(--ice)", `1回 ${C.notional_jpy ? "約" + yen(C.notional_jpy) + "分" : C.size}・1日の損失（全銘柄合計） ${yen(C.daily_max_loss_jpy)} で停止`]
 ];
 $("rules").innerHTML = R.map(([t, c, x]) => `<div class="rule"><i class="tag" style="background:${c};color:var(--bg)">${t}</i><span>${x}</span></div>`).join("");
 
