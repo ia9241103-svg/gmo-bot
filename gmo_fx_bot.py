@@ -216,6 +216,20 @@ class GmoClient:
                 pass  # 当日分がまだ無い時間帯など
         return [out[t] for t in sorted(out)]
 
+    def klines_year(self, symbol, interval, min_bars=120):
+        """4時間足・日足は年単位で取る（足りなければ前の年も）"""
+        out = {}
+        y = datetime.now(JST).year
+        for yy in (y, y - 1):
+            try:
+                for k in self.public_get("/v1/klines", {"symbol": symbol, "interval": interval, "date": str(yy)}):
+                    out[int(k["openTime"])] = k
+            except GmoApiError:
+                pass
+            if len(out) >= min_bars:
+                break
+        return [out[t] for t in sorted(out)]
+
     # --- Private ---
     def margin(self):
         return self.private("GET", "/v1/account/margin")
@@ -775,6 +789,7 @@ class Bot:
         self.last_price = price
         try:
             self.half_spread = (float(t["ask"]) - float(t["bid"])) / 2
+            self.last_bid, self.last_ask = float(t["bid"]), float(t["ask"])
         except Exception:
             self.half_spread = 0
         need = max(self.cfg["slow_period"], int(self.cfg.get("trend_ma") or 0), 20) + 5
@@ -1088,11 +1103,21 @@ def write_market(cfg, bots, state, margin):
             log(f"15分足の取得に失敗: {ex!r}")
         conv = lambda ks: [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"]),
                             float(k.get("volume") or 0)] for k in ks]
+        tfs = {}
+        for key, itv, getter, keep in (("1m", "1min", lambda: bot.client.klines(bot.cfg["symbol"], "1min", days=0), 240),
+                                       ("5m", "5min", lambda: bot.client.klines(bot.cfg["symbol"], "5min", days=1), 288),
+                                       ("4h", "4hour", lambda: bot.client.klines_year(bot.cfg["symbol"], "4hour"), 150),
+                                       ("1d", "1day", lambda: bot.client.klines_year(bot.cfg["symbol"], "1day"), 150)):
+            try:
+                tfs[key] = conv(getter()[-keep:])
+            except Exception as ex:
+                log(f"{bot.cfg['symbol']} {itv}の取得に失敗: {ex!r}")
         out_bots.append({
             "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
             "price": bot.last_price, "position": bot.position, "pending": bot.pending, "gemini": bot.last_gemini,
             "recent": getattr(bot, "recent", None),
-            "candles": conv(bot.last_candles[-96:]), "candles_15m": conv(c15),
+            "candles": conv(bot.last_candles[-168:]), "candles_15m": conv(c15), "tf": tfs,
+            "bid": getattr(bot, "last_bid", None), "ask": getattr(bot, "last_ask", None),
             "config": {k: bot.cfg.get(k) for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
                                                    "allow_short", "trail_pct", "entry_order", "limit_wait_runs", "daily_max_loss_jpy", "virtual_capital_jpy",
                                                    "notional_jpy", "size")},

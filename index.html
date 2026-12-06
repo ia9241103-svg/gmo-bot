@@ -349,7 +349,8 @@ if (!window._chartBound) { window._chartBound = true;
   const fmtV = v => v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : v >= 10 ? v.toFixed(1) : v.toFixed(3);
 
   const seriesFor = tf => { const { D } = window._cd, key = D.symbol + "|" + TFM[tf][2];
-    const base = tf === "15m" ? (D.candles_15m || []) : tf === "1h" ? (D.candles || []) : [];
+    const T = D.tf || {};
+    const base = tf === "15m" ? (D.candles_15m || []) : tf === "1h" ? (D.candles || []) : (T[tf] || []);
     return mergeK(base, liveKl[key]); };
   const available = tf => seriesFor(tf).length >= 10;
   const smaArr = (cs, n) => { const out = new Array(cs.length).fill(null); let run = 0;
@@ -359,7 +360,7 @@ if (!window._chartBound) { window._chartBound = true;
   function tabs() {
     const el = document.getElementById("tf");
     if (!available(CH.tf) && !window._liveOK) CH.tf = available("15m") ? "15m" : "1h";
-    el.innerHTML = TFS.filter(t => window._liveOK || available(t[0]) || t[0] === CH.tf).map(t => `<button data-tf="${t[0]}" aria-pressed="${t[0] === CH.tf}">${t[1]}</button>`).join("");
+    el.innerHTML = TFS.filter(t => available(t[0]) || t[0] === CH.tf).map(t => `<button data-tf="${t[0]}" aria-pressed="${t[0] === CH.tf}">${t[1]}</button>`).join("");
   }
 
   function draw() {
@@ -433,7 +434,7 @@ if (!window._chartBound) { window._chartBound = true;
       ly = Math.max(10, Math.min(H - PB - 10, ly)); used.push(ly);
       ctx.fillStyle = bg; ctx.fillRect(W - PR + 1, ly - 10, PR - 2, 20); ctx.fillStyle = fg; ctx.font = FB; ctx.fillText(label, W - PR + 5, ly); ctx.font = F_; };
     if (pos) { tag(tp, "#3ccf91", "#06130d", "利確 " + pf(tp), [5, 4]); tag(sl, "#e8964a", "#160d04", "損切 " + pf(sl), [5, 4]); tag(pos.price, "#9aa0a8", "#0b0c0f", "建値 " + pf(pos.price), [5, 4]); }
-    const ba = (window._liveBA || {})[D.symbol];
+    const ba = (window._liveBA || {})[D.symbol] || (D.bid && D.ask ? { bid: D.bid, ask: D.ask } : null);
     if (ba && CH.off === 0) { tag(ba.bid, COL.dn, "#fff", pf(ba.bid)); tag(ba.ask, COL.up, "#fff", pf(ba.ask)); }
     else tag(price, COL.cur, "#0b0c0f", pf(price));
 
