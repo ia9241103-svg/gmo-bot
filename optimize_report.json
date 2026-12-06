@@ -1,5 +1,5 @@
 {
- "run_at": "2026-12-06 14:04",
+ "run_at": "2026-12-06 14:28",
  "days": 90,
  "test_days": 30,
  "spread_pct": 0.07,
@@ -8,23 +8,23 @@
  "current": {
   "params": {
    "interval": "1hour",
-   "fast_period": 9,
+   "fast_period": 5,
    "slow_period": 26,
-   "stop_loss_pct": 2.0,
-   "take_profit_pct": 4.0,
+   "stop_loss_pct": 1.0,
+   "take_profit_pct": 2.0,
    "allow_short": true
   },
   "train": {
-   "pnl": -4275,
-   "trades": 60,
-   "win_rate": 35,
-   "max_dd": -21487
+   "pnl": 51225,
+   "trades": 64,
+   "win_rate": 38,
+   "max_dd": -150197
   },
   "test": {
-   "pnl": -4966,
-   "trades": 28,
-   "win_rate": 32,
-   "max_dd": -8771
+   "pnl": 38828,
+   "trades": 37,
+   "win_rate": 38,
+   "max_dd": -52592
   }
  },
  "top": [
@@ -38,16 +38,16 @@
     "allow_short": true
    },
    "train": {
-    "pnl": 16026,
+    "pnl": 160263,
     "trades": 60,
     "win_rate": 43,
-    "max_dd": -10500
+    "max_dd": -105005
    },
    "test": {
-    "pnl": -3977,
+    "pnl": -39775,
     "trades": 28,
     "win_rate": 43,
-    "max_dd": -8135
+    "max_dd": -81353
    }
   },
   {
@@ -60,16 +60,16 @@
     "allow_short": true
    },
    "train": {
-    "pnl": 14300,
+    "pnl": 143002,
     "trades": 60,
     "win_rate": 40,
-    "max_dd": -8607
+    "max_dd": -86073
    },
    "test": {
-    "pnl": -1234,
+    "pnl": -12339,
     "trades": 28,
     "win_rate": 36,
-    "max_dd": -5848
+    "max_dd": -58485
    }
   },
   {
@@ -82,16 +82,16 @@
     "allow_short": true
    },
    "train": {
-    "pnl": 8657,
+    "pnl": 86573,
     "trades": 64,
     "win_rate": 45,
-    "max_dd": -8013
+    "max_dd": -80127
    },
    "test": {
-    "pnl": -10496,
+    "pnl": -104961,
     "trades": 28,
     "win_rate": 29,
-    "max_dd": -10956
+    "max_dd": -109557
    }
   },
   {
@@ -104,16 +104,16 @@
     "allow_short": false
    },
    "train": {
-    "pnl": 5047,
+    "pnl": 50466,
     "trades": 30,
     "win_rate": 40,
-    "max_dd": -8538
+    "max_dd": -85376
    },
    "test": {
-    "pnl": -12016,
+    "pnl": -120162,
     "trades": 14,
     "win_rate": 21,
-    "max_dd": -12016
+    "max_dd": -120162
    }
   },
   {
@@ -126,26 +126,46 @@
     "allow_short": true
    },
    "train": {
-    "pnl": 5122,
+    "pnl": 51225,
     "trades": 64,
     "win_rate": 38,
-    "max_dd": -15020
+    "max_dd": -150197
    },
    "test": {
-    "pnl": 3883,
+    "pnl": 38828,
     "trades": 37,
     "win_rate": 38,
-    "max_dd": -5259
+    "max_dd": -52592
    }
   }
  ],
- "adopted": true,
- "new_params": {
-  "interval": "1hour",
-  "fast_period": 5,
-  "slow_period": 26,
-  "stop_loss_pct": 1.0,
-  "take_profit_pct": 2.0,
-  "allow_short": true
- }
+ "live": {
+  "all": {
+   "trades": 0,
+   "pnl": 0,
+   "win_rate": 0,
+   "avg_win": 0,
+   "avg_loss": 0,
+   "by_reason": {
+    "損切り": 0,
+    "利確": 0,
+    "逆シグナル": 0
+   }
+  },
+  "last7": {
+   "trades": 0,
+   "pnl": 0,
+   "win_rate": 0,
+   "avg_win": 0,
+   "avg_loss": 0,
+   "by_reason": {
+    "損切り": 0,
+    "利確": 0,
+    "逆シグナル": 0
+   }
+  }
+ },
+ "margin": 10000,
+ "adopted": false,
+ "new_params": null
 }
