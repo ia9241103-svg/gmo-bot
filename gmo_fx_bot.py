@@ -934,6 +934,26 @@ def main():
         print(f"取引回数: {r['trades']}  勝率: {r['win_rate']:.1f}%")
         print(f"損益合計: {r['total_pnl']:+,.0f}円  最大ドローダウン: {r['max_drawdown']:,.0f}円")
         print("※手数料・スリッページ・レバレッジ手数料は含みません")
+    elif cmd == "assets":
+        # 資産をスマホに通知する（金額は公開ログに出さない）
+        lines = []
+        try:
+            m = client.margin()
+            f = lambda k: f"{float(m.get(k, 0)):,.0f}円"
+            lines += [f"時価評価総額: {f('actualProfitLoss')}", f"取引余力: {f('availableAmount')}",
+                      f"使用中の証拠金: {f('margin')}", f"評価損益: {f('profitLoss')}"]
+        except Exception as e:
+            lines.append(f"余力情報を取得できません: {e}")
+        try:
+            assets = client.private("GET", "/v1/account/assets")
+            held = [a for a in assets if float(a.get("amount", 0)) > 0]
+            if held:
+                lines.append("保有資産:")
+                lines += [f"  {a['symbol']}: {float(a['amount']):,.8g}" + (f"（約{float(a['amount']) * float(a.get('conversionRate', 0)):,.0f}円）" if a.get('conversionRate') else "") for a in held]
+        except Exception:
+            lines.append("（保有資産の内訳は、APIキーに「資産残高を取得」の権限がないため取得できません）")
+        notify(cfg, "💴 GMOコインの資産\n" + "\n".join(lines))
+        print("資産をスマホに通知しました（金額はログに出していません）")
     elif cmd == "check":
         # APIキーの動作確認（注文は出さない。金額は公開ログに出さない）
         ok = True

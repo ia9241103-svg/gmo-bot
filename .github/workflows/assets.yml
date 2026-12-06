@@ -1,0 +1,17 @@
+name: 資産をスマホに通知
+
+on:
+  workflow_dispatch:
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: 資産を取得して通知（金額はログに出しません）
+        env:
+          GMO_API_KEY: ${{ secrets.GMO_API_KEY }}
+          GMO_API_SECRET: ${{ secrets.GMO_API_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 gmo_fx_bot.py assets
