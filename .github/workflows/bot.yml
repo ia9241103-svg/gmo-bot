@@ -3,13 +3,15 @@ name: GMO FX Bot
 on:
   schedule:
     # 24分おき（2時間に5回）。非公開リポジトリの無料枠 月2,000分に収まるギリギリ
-    # 月最大 約1,860回 × 1分
     - cron: "7,31,55 0-23/2 * * *"
     - cron: "19,43 1-23/2 * * *"
   workflow_dispatch:   # 手動実行ボタン（動作確認用）
 
+permissions:
+  contents: write      # ダッシュボード（README.md）と記録を保存するため
+
 concurrency:
-  group: gmo-fx-bot    # 同時に2つ動かない
+  group: gmo-fx-bot
   cancel-in-progress: false
 
 jobs:
@@ -19,23 +21,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 前回の状態を読み込む
-        uses: actions/cache/restore@v4
-        with:
-          path: state.json
-          key: bot-state-${{ github.run_id }}
-          restore-keys: bot-state-
-
       - name: ボット実行
+        id: bot
+        continue-on-error: true
         env:
           GMO_API_KEY: ${{ secrets.GMO_API_KEY }}
           GMO_API_SECRET: ${{ secrets.GMO_API_SECRET }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python3 gmo_fx_bot.py once
 
-      - name: 状態を保存する
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: state.json
-          key: bot-state-${{ github.run_id }}
+      - name: ダッシュボードと記録を保存
+        run: |
+          git config user.name "gmo-bot"
+          git config user.email "gmo-bot@users.noreply.github.com"
+          git add README.md state.json trades.csv 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -q -m "ダッシュボード更新"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+
+      - name: エラーなら失敗として表示
+        if: steps.bot.outcome == 'failure'
+        run: exit 1
