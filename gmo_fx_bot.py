@@ -721,6 +721,25 @@ def main():
         print(f"取引回数: {r['trades']}  勝率: {r['win_rate']:.1f}%")
         print(f"損益合計: {r['total_pnl']:+,.0f}円  最大ドローダウン: {r['max_drawdown']:,.0f}円")
         print("※手数料・スリッページ・レバレッジ手数料は含みません")
+    elif cmd == "check":
+        # APIキーの動作確認（注文は出さない。金額は公開ログに出さない）
+        ok = True
+        for name, fn in [("余力情報を取得", client.margin),
+                         ("建玉一覧を取得", lambda: client.open_positions(cfg["symbol"])),
+                         ("有効注文一覧", lambda: client.active_orders(cfg["symbol"]))]:
+            try:
+                r = fn()
+                extra = ""
+                if name == "余力情報を取得":
+                    extra = "（取引余力: " + ("あり" if float((r or {}).get("availableAmount", 0)) > 0 else "なし・要入金/振替") + "）"
+                elif isinstance(r, list):
+                    extra = f"（{len(r)}件）"
+                print(f"OK  {name}{extra}")
+            except Exception as e:
+                ok = False
+                print(f"NG  {name}: {e}")
+        print("APIキーは正常です" if ok else "APIキーに問題があります")
+        sys.exit(0 if ok else 1)
     elif cmd == "status":
         m = client.margin()
         print(json.dumps(m, ensure_ascii=False, indent=2))
