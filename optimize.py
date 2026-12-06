@@ -338,7 +338,10 @@ def main():
         market = {"notes": [f"相場データの取得に失敗: {ex!r}"[:120]], "thin_symbols": []}
     regime = decide_regime(market)
     print("今日の相場:", " / ".join(regime["reasons"]), flush=True)
-    usable = [x for x in symbols if (spreads[x] <= MAX_SPREAD_PCT and x not in market.get("thin_symbols", [])) or x in cur_syms]
+    _st = json.load(open(os.path.join(HERE, "state.json"), encoding="utf-8")) if os.path.exists(os.path.join(HERE, "state.json")) else {}
+    _held = {k for k, v in _st.get("bots", {}).items() if v.get("position") or v.get("pending")}
+    # 板が薄い銘柄・スプレッドが広い銘柄は外す（ポジションを持っている銘柄だけは決済まで残す）
+    usable = [x for x in symbols if (spreads[x] <= MAX_SPREAD_PCT and x not in market.get("thin_symbols", [])) or x in _held]
     print("スプレッド(%):", {k: round(v, 3) for k, v in spreads.items()}, flush=True)
 
     intervals = sorted(set(PARAMS["interval"]) | {e["interval"] for e in current_pf})
