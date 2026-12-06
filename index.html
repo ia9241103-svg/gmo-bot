@@ -56,14 +56,31 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,"Noto S
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute);padding:0 10px 6px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
 </style>
+<style>
+.tf{display:flex;flex-wrap:wrap;gap:6px;padding:0 8px 8px}
+.tf button{font:500 14px Inter,"Noto Sans JP",sans-serif;min-height:36px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.tf button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tf .sep{width:1px;background:var(--line);margin:0 4px}
+.tip{position:absolute;top:6px;left:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.5;pointer-events:none;display:none;z-index:2}
+.chartfig{min-height:clamp(380px,60vh,520px);touch-action:pan-y}
+</style>
 <div class="card chart">
+  <div class="tf" id="tf">
+    <button data-tf="15m" data-n="24">15分足 6時間</button>
+    <button data-tf="15m" data-n="48">12時間</button>
+    <button data-tf="15m" data-n="96">1日</button>
+    <span class="sep"></span>
+    <button data-tf="1h" data-n="48">1時間足 2日</button>
+    <button data-tf="1h" data-n="96">4日</button>
+  </div>
   <div class="legend">
-    <span>1時間足</span>
+    <span id="lgTf"></span>
     <span><i style="background:var(--hot)"></i>短期線 <b id="lgF"></b></span>
     <span><i style="background:var(--ice)"></i>長期線 <b id="lgS"></b></span>
-    <span id="lgPos" hidden><i style="background:var(--mute)"></i>建値・損切り・利確</span>
+    <span><b class="up">▲</b>買い <b class="dn">▼</b>売り <b>✕</b>決済</span>
   </div>
-  <div class="fig"><svg id="cv" role="img" aria-label="BTC/JPYの1時間足チャートと移動平均線"></svg></div>
+  <div class="fig chartfig"><svg id="cv" role="img" aria-label="BTC/JPYのローソク足チャートと移動平均線"></svg><div class="tip" id="tip"></div></div>
+  <p class="lbl" style="margin:4px 10px 6px">線は売買の判断に使う1時間足の移動平均です。チャートを指でなぞると、その時間の値段が出ます。</p>
 </div>
 
 <style>
@@ -137,7 +154,7 @@ $("mode").textContent = live ? "本番" : "仮想取引";
 $("mode").style.color = live ? "var(--hot)" : "var(--ice)";
 $("px").textContent = Math.round(price).toLocaleString("ja-JP");
 $("upd").textContent = "ボット更新 " + D.updated + "（" + ago(D.updated) + "）";
-$("lgF").textContent = C.fast_period + "本"; $("lgS").textContent = C.slow_period + "本";
+$("lgF").textContent = "1時間足" + C.fast_period + "本"; $("lgS").textContent = C.slow_period + "本";
 if (D.error) $("err").innerHTML = `<div class="card" style="border-color:var(--dn);margin-bottom:12px"><b class="dn">エラー</b> ${esc(D.error)}</div>`;
 if (f && s) {
   const gap = (f - s) / s * 100;
@@ -185,30 +202,63 @@ const R = [
 $("rules").innerHTML = R.map(([t, c, x]) => `<div class="rule"><i class="tag" style="background:${c};color:var(--bg)">${t}</i><span>${x}</span></div>`).join("");
 
 const fmtT = ms => { const t = new Date(ms); return `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}時`; };
+const tfBtns = [...document.querySelectorAll("#tf button")];
+let view = window._view || (D.candles_15m && D.candles_15m.length ? {tf: "15m", n: 48} : {tf: "1h", n: 48});
+const hourMap = {}; D.candles.forEach((c, i) => { hourMap[Math.floor(c[0] / 36e5)] = i; });
+const fmtHM = ms => { const t = new Date(ms); return `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`; };
+const marks = (D.trades || []).map(t => ({ ms: Date.parse(t.time_jst), act: t.action, side: t.side, px: Number(t.price) })).filter(m => m.ms);
+let geo = null;
 const drawChart = () => {
   const sv = $("cv"), W = sv.clientWidth, H = sv.clientHeight, small = W < 520;
-  const n = small ? Math.min(48, D.candles.length) : D.candles.length, off = D.candles.length - n;
-  const cs = D.candles.slice(off), pl = 8, pr = small ? 62 : 80, pt = 10, pb = 22;
+  const src = view.tf === "15m" && D.candles_15m && D.candles_15m.length ? D.candles_15m : D.candles, tfMs = src === D.candles ? 36e5 : 9e5;
+  const cs = src.slice(-view.n), n = cs.length;
+  tfBtns.forEach(b => b.setAttribute("aria-pressed", b.dataset.tf === view.tf && +b.dataset.n === view.n));
+  $("lgTf").textContent = (tfMs === 9e5 ? "15分足" : "1時間足");
+  const lineAt = (arr, ms) => { const h = Math.floor(ms / 36e5) - (tfMs === 36e5 ? 0 : 1); const i = tfMs === 36e5 ? hourMap[Math.floor(ms / 36e5)] : hourMap[h]; return i == null ? null : arr[i]; };
+  const fl = cs.map(c => lineAt(F, c[0])), sl_ = cs.map(c => lineAt(S, c[0]));
+  const pl = 6, pr = small ? 58 : 76, pt = 12, pb = 24;
   let lo = Math.min(...cs.map(c => c[3])), hi = Math.max(...cs.map(c => c[2]));
-  [sl, tp, price].forEach(v => { if (v) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-  const padv = (hi - lo) * 0.06; lo -= padv; hi += padv;
-  const x = i => pl + (i + 0.5) * (W - pl - pr) / n, y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
-  const bw = Math.max(1.5, (W - pl - pr) / n * 0.62);
+  [...fl, ...sl_].forEach(v => { if (v != null && v > lo - (hi - lo) * 0.3 && v < hi + (hi - lo) * 0.3) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  if (pos) [sl, tp, pos.price].forEach(v => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+  const padv = (hi - lo) * 0.06 || 1000; lo -= padv; hi += padv;
+  const cw = (W - pl - pr) / n, x = i => pl + (i + 0.5) * cw, y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+  const bw = Math.max(2, cw * 0.66);
   let g = "";
-  for (let j = 0; j <= 4; j++) { const v = lo + (hi - lo) * j / 4, yy = y(v);
-    g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="2 4"/>`
-      + `<text x="${W - pr + 6}" y="${yy + 4}" font-size="11" fill="var(--mute)">${(v / 1e4).toFixed(small ? 0 : 1)}万</text>`; }
-  const step = small ? 12 : 24;
-  cs.forEach((c, i) => { if ((i + off) % step === 0) g += `<text x="${x(i)}" y="${H - 6}" font-size="11" fill="var(--mute)" text-anchor="middle">${fmtT(c[0])}</text>`; });
+  const stepV = (hi - lo) / 5;
+  for (let j = 0; j <= 5; j++) { const v = lo + stepV * j, yy = y(v);
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${W - pr + 6}" y="${yy + 4}" font-size="12" fill="var(--mute)">${(v / 1e4).toFixed(1)}万</text>`; }
+  const every = Math.max(1, Math.round(n / (small ? 4 : 7)));
+  cs.forEach((c, i) => { if ((n - 1 - i) % every === 0) g += `<line x1="${x(i)}" x2="${x(i)}" y1="${pt}" y2="${H - pb}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${x(i)}" y="${H - 7}" font-size="12" fill="var(--mute)" text-anchor="middle">${fmtHM(c[0]).split(" ")[1]}</text>`; });
   cs.forEach((c, i) => { const col = c[4] >= c[1] ? "var(--up)" : "var(--dn)", top = y(Math.max(c[1], c[4])), bot = y(Math.min(c[1], c[4]));
-    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}"/><rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${col}"/>`; });
-  const path = arr => arr.slice(off).map((v, i) => v == null ? "" : `${x(i)},${y(v)}`).filter(Boolean).join(" ");
-  g += `<polyline points="${path(S)}" fill="none" stroke="var(--ice)" stroke-width="2"/><polyline points="${path(F)}" fill="none" stroke="var(--hot)" stroke-width="2"/>`;
-  const hl = (v, col, lab) => { const yy = y(v); g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="${col}" stroke-dasharray="6 4"/><rect x="${W - pr + 2}" y="${yy - 9}" width="${pr - 4}" height="18" rx="3" fill="${col}"/><text x="${W - pr + 6}" y="${yy + 4}" font-size="11" font-weight="600" fill="var(--bg)">${lab}</text>`; };
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}" stroke-width="1.2"/><rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1.5, bot - top)}" rx="1" fill="${col}"/>`; });
+  const path = arr => arr.map((v, i) => v == null ? "" : `${x(i)},${y(v)}`).filter(Boolean).join(" ");
+  g += `<polyline points="${path(sl_)}" fill="none" stroke="var(--ice)" stroke-width="2.2" stroke-linejoin="round"/><polyline points="${path(fl)}" fill="none" stroke="var(--hot)" stroke-width="2.2" stroke-linejoin="round"/>`;
+  marks.forEach(m => { const i = cs.findIndex(c => m.ms >= c[0] && m.ms < c[0] + tfMs); if (i < 0) return;
+    const buy = m.side === "BUY", open = m.act === "OPEN", col = open ? (buy ? "var(--up)" : "var(--dn)") : "var(--ink)";
+    const yy = open ? (buy ? y(cs[i][3]) + 14 : y(cs[i][2]) - 14) : y(m.px);
+    g += open ? `<text x="${x(i)}" y="${yy + 5}" font-size="16" font-weight="700" fill="${col}" text-anchor="middle">${buy ? "▲" : "▼"}</text>` : `<text x="${x(i)}" y="${yy + 5}" font-size="15" font-weight="700" fill="${col}" text-anchor="middle">✕</text>`; });
+  const hl = (v, col, lab) => { const yy = y(v); g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" stroke="${col}" stroke-dasharray="6 4"/><rect x="${W - pr + 2}" y="${yy - 10}" width="${pr - 4}" height="20" rx="4" fill="${col}"/><text x="${W - pr + 6}" y="${yy + 4}" font-size="12" font-weight="600" fill="var(--bg)">${lab}</text>`; };
   if (pos) { hl(tp, "var(--up)", "利確"); hl(sl, "var(--dn)", "損切り"); hl(pos.price, "var(--mute)", "建値"); }
   hl(price, "var(--hot)", (price / 1e4).toFixed(1) + "万");
+  g += `<line id="xh" x1="0" x2="0" y1="${pt}" y2="${H - pb}" stroke="var(--mute)" visibility="hidden"/>`;
   sv.innerHTML = g;
+  geo = { cs, x, cw, pl, n, fl, sl_ };
 };
+if (!window._tfBound) { window._tfBound = true;
+  document.getElementById("tf").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window._view = { tf: b.dataset.tf, n: +b.dataset.n }; window._redraw && window._redraw(); });
+  const sv = document.getElementById("cv"), tip = document.getElementById("tip");
+  const move = e => { const g2 = window._geo && window._geo(); if (!g2) return; const r = sv.getBoundingClientRect(); const px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    const i = Math.max(0, Math.min(g2.n - 1, Math.floor((px - g2.pl) / g2.cw))); const c = g2.cs[i]; if (!c) return;
+    const xh = document.getElementById("xh"); if (xh) { xh.setAttribute("x1", g2.x(i)); xh.setAttribute("x2", g2.x(i)); xh.setAttribute("visibility", "visible"); }
+    const ch = c[4] - c[1], f = n => Math.round(n).toLocaleString("ja-JP");
+    tip.innerHTML = `<b>${fmtHM(c[0])}</b><br>始 ${f(c[1])}　高 ${f(c[2])}<br>安 ${f(c[3])}　終 ${f(c[4])}<br><span class="${ch >= 0 ? "up" : "dn"}">${ch >= 0 ? "+" : "−"}${f(Math.abs(ch))}円</span>${g2.fl[i] ? `　短 ${(g2.fl[i] / 1e4).toFixed(1)}万 / 長 ${(g2.sl_[i] / 1e4).toFixed(1)}万` : ""}`;
+    tip.style.display = "block"; tip.style.left = (g2.x(i) > r.width / 2 ? 8 : r.width - tip.offsetWidth - 80) + "px"; };
+  const end = () => { tip.style.display = "none"; const xh = document.getElementById("xh"); if (xh) xh.setAttribute("visibility", "hidden"); };
+  sv.addEventListener("pointermove", move); sv.addEventListener("touchmove", move, { passive: true }); sv.addEventListener("touchstart", move, { passive: true });
+  sv.addEventListener("pointerleave", end); sv.addEventListener("touchend", () => setTimeout(end, 1500));
+}
+window._redraw = () => { view = window._view || view; drawChart(); };
+window._geo = () => geo;
 window._ro1 && window._ro1.disconnect(); window._ro1 = new ResizeObserver(drawChart); window._ro1.observe($("cv"));
 
 const drawEq = () => {

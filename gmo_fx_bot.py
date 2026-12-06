@@ -507,12 +507,19 @@ def run_once(cfg, client):
 def write_market(cfg, bot, state, margin):
     """画面（ダッシュボード）用のデータを data.json に保存"""
     c = bot.last_candles[-96:]
+    c15 = []
+    try:  # 画面表示用の15分足（売買の判断には使わない）
+        c15 = bot.client.klines(cfg["symbol"], "15min", days=1)[-192:]
+    except Exception as e:
+        log(f"15分足の取得に失敗: {e!r}")
     out = {
         "updated": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
         "symbol": cfg["symbol"], "interval": cfg["interval"], "mode": bot.mode,
         "price": state.get("last_price"),
         "candles": [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]),
                      float(k["close"])] for k in c],
+        "candles_15m": [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]),
+                         float(k["close"])] for k in c15],
         "position": state.get("position"),
         "day_pnl": state.get("day_pnl", 0), "total_pnl": state.get("total_pnl", 0),
         "equity": state.get("equity_history", []),
