@@ -28,6 +28,7 @@ jobs:
       - name: 複数銘柄×過去90日で設定を検証・調整
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPT_INTERVALS: ${{ github.event.inputs.intervals || '15min,1hour' }}
           OPT_REPORT_ONLY: ${{ github.event.inputs.report_only || '0' }}
         run: python3 optimize.py

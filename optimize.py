@@ -177,6 +177,84 @@ def analyze_live(cfg):
     return {"all": stat(closes), "last7": stat(last7)}
 
 
+# ----------------------------------------------------------------------------
+# Google Gemini にも分析してもらう（GEMINI_API_KEY がある時だけ）
+# ----------------------------------------------------------------------------
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def _gemini_req(path, body=None, key=""):
+    import urllib.request
+    req = urllib.request.Request(GEMINI_URL + path, data=json.dumps(body).encode() if body else None,
+                                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                                 method="POST" if body else "GET")
+    with urllib.request.urlopen(req, timeout=90) as r:
+        return json.loads(r.read().decode())
+
+
+def pick_gemini_model(key):
+    """使えるモデルの中から、新しい Flash 系を自動で選ぶ"""
+    pref = os.environ.get("GEMINI_MODEL")
+    if pref:
+        return pref
+    names = []
+    for m in _gemini_req("/models?pageSize=200", key=key).get("models", []):
+        n = m["name"].split("/")[-1]
+        ok = "generateContent" in (m.get("supportedGenerationMethods") or m.get("supportedActions") or [])
+        if ok and "flash" in n and not any(x in n for x in ("lite", "image", "tts", "live", "audio", "exp", "preview", "8b")):
+            names.append(n)
+    import re
+    ver = lambda n: [float(x) for x in re.findall(r"\d+(?:\.\d+)?", n)[:1]] or [0]
+    return sorted(names, key=lambda n: (ver(n), "latest" not in n))[-1] if names else "gemini-2.0-flash"
+
+
+def snap(v, allowed):
+    return min(allowed, key=lambda a: abs(a - float(v)))
+
+
+def normalize(p, usable):
+    """Gemini の案を、検証できる値にそろえる"""
+    try:
+        q = {"symbol": p["symbol"] if p["symbol"].endswith("_JPY") else p["symbol"] + "_JPY",
+             "interval": p["interval"] if p["interval"] in PARAMS["interval"] else "1hour",
+             "fast_period": int(snap(p["fast_period"], PARAMS["fast_period"])),
+             "slow_period": int(snap(p["slow_period"], PARAMS["slow_period"])),
+             "stop_loss_pct": snap(p["stop_loss_pct"], PARAMS["stop_loss_pct"]),
+             "take_profit_pct": snap(p["take_profit_pct"], PARAMS["take_profit_pct"]),
+             "allow_short": bool(p.get("allow_short", True)),
+             "trail_pct": snap(p.get("trail_pct", 0), PARAMS["trail_pct"]),
+             "entry_order": p.get("entry_order") if p.get("entry_order") in ("limit", "market") else "limit"}
+    except Exception:
+        return None
+    if q["symbol"] not in usable or q["fast_period"] >= q["slow_period"] or q["take_profit_pct"] < q["stop_loss_pct"]:
+        return None
+    return q
+
+
+def ask_gemini(summary):
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return None
+    model = pick_gemini_model(key)
+    prompt = (
+        "あなたは暗号資産の自動売買ボットの分析担当です。以下はGMOコインのレバレッジ取引で動かしている"
+        "移動平均クロス戦略の、仮想取引の成績と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。\n"
+        "1) 成績の良い点・悪い点・リスクを日本語で300字以内でまとめてください。\n"
+        "2) 改善案を最大3つ、allowed に書かれた値の中から設定を選んで提案してください。"
+        "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
+        "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_JPY\", \"interval\": \"1hour\", "
+        "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
+        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"reason\": \"...\"}]}\n\n"
+        + json.dumps(summary, ensure_ascii=False))
+    res = _gemini_req(f"/models/{model}:generateContent", {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4}}, key=key)
+    text = "".join(pt.get("text", "") for pt in res["candidates"][0]["content"]["parts"])
+    out = json.loads(text[text.find("{"): text.rfind("}") + 1])
+    out["model"] = model
+    return out
+
+
 def label(p):
     return (f"{p['symbol'].replace('_JPY', '')} {'15分' if p['interval'] == '15min' else '1時間'}足 "
             f"{p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% "
@@ -248,6 +326,44 @@ def main():
             p, tr, te = max(cands, key=lambda x: score(x[2]))
             per_symbol[sym] = {"params": p, "train": tr, "test": te}
 
+    # --- Google Gemini の意見と改善案（案は同じ検証にかけ、良い時だけ候補に入れる）
+    gem = None
+    try:
+        summary = {
+            "virtual_live": analyze_live(cfg),
+            "recent_trades": list(csv.DictReader(open(os.path.join(HERE, cfg["log_csv"]), encoding="utf-8")))[-30:]
+            if os.path.exists(os.path.join(HERE, cfg["log_csv"])) else [],
+            "current_portfolio": current_pf,
+            "spreads_pct": {k: round(v, 3) for k, v in spreads.items() if k in usable},
+            "best_per_symbol": {k: {"params": v["params"], "train": v["train"], "test": v["test"]} for k, v in per_symbol.items()},
+            "notional_jpy_per_trade": notional,
+            "allowed": {**{k: v for k, v in PARAMS.items()}, "symbol": usable},
+        }
+        gem = ask_gemini(summary)
+    except Exception as ex:
+        print(f"Geminiの分析は失敗（続行）: {ex!r}", flush=True)
+    if gem:
+        checked = []
+        for raw in (gem.get("proposals") or [])[:3]:
+            q = normalize(raw, usable)
+            if not q:
+                checked.append({"raw": raw, "result": "検証できない値のため除外"})
+                continue
+            r = test_of(q)
+            if not r:
+                continue
+            tr, te = r
+            better = q["symbol"] not in per_symbol or score(te) > score(per_symbol[q["symbol"]]["test"])
+            ok = better and te["pnl"] > 0 and tr["trades"] >= MIN_TRADES
+            if ok:
+                per_symbol[q["symbol"]] = {"params": q, "train": tr, "test": te, "source": "gemini"}
+            checked.append({"params": q, "label": label(q), "reason": raw.get("reason", ""),
+                            "result": "検証でほかの候補より良かったため候補に採用" if ok else "検証で上回らなかったため不採用"})
+        gem["checked"] = checked
+        print(f"Gemini({gem.get('model')}): {gem.get('comment', '')}", flush=True)
+        for c in checked:
+            print("  案:", c.get("label", c.get("raw")), "→", c["result"], flush=True)
+
     state = {}
     sp = os.path.join(HERE, "state.json")
     if os.path.exists(sp):
@@ -301,6 +417,8 @@ def main():
     changed = (not report_only) and sorted(map(label, new_pf)) != sorted(map(label, current_pf))
 
     report = {
+        "gemini": ({"model": gem.get("model"), "comment": gem.get("comment", ""), "checked": gem.get("checked", [])}
+                   if gem else None),
         "run_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
         "days": DAYS, "test_days": TEST_DAYS, "notional_jpy": round(notional), "max_coins": MAX_COINS,
         "spreads": {k: round(v, 3) for k, v in spreads.items()}, "holding": sorted(holding),
@@ -336,9 +454,13 @@ def main():
                 w.writerow(["date", "before", "after", "test_before", "test_after", "live7_pnl"])
             w.writerow([report["run_at"], " / ".join(map(label, current_pf)), " / ".join(map(label, new_pf)), "", "", l7["pnl"]])
         msg = "🔧 自己改善: 銘柄と設定を見直しました\n" + "\n".join("・" + label(p) for p in new_pf)
+        if any(per_symbol.get(p["symbol"], {}).get("source") == "gemini" and per_symbol[p["symbol"]]["params"] == p for p in new_pf):
+            msg += "\n（Geminiの提案を採用）"
     else:
         msg = (f"🔍 毎日の分析: 今の組み合わせを維持\n" + "\n".join("・" + label(p) for p in current_pf) +
                f"\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）")
+    if gem and gem.get("comment"):
+        msg += "\n\n🤖 Gemini: " + gem["comment"][:200]
     print("\n" + msg)
     notify(cfg, msg)
 
