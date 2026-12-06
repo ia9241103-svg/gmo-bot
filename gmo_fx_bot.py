@@ -46,7 +46,8 @@ DEFAULT_CONFIG = {
     "trail_pct": 0.0,
     "entry_order": "limit",       # 新規注文: "limit"=板を見て指値 / "market"=成行
     "limit_wait_runs": 2,         # 指値が約定しない時、何回まで待つか
-    "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
+    "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）
+    "gemini_filter": "veto",      # 売買の前に Gemini Hydrogen に聞く: "veto"=見送りの判断に従う / "advisory"=意見を記録するだけ / "off"             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
     "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
     "poll_seconds": 60,           # 価格チェック間隔
     "dry_run": True,              # True: 注文を出さず記録だけ（最初は必ずTrue）
@@ -343,6 +344,66 @@ def exit_reason(side, entry, price, cfg):
 # ----------------------------------------------------------------------------
 # ボット本体
 # ----------------------------------------------------------------------------
+# ----------------------------------------------------------------------------
+# Gemini Hydrogen に売買の前の意見を聞く
+# ----------------------------------------------------------------------------
+GEMINI_MODEL = "gemini-4-hydrogen"   # 使うのはこのモデルだけ
+
+
+def gemini_call(prompt, timeout=60):
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        return None
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3}}
+    req = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+        data=json.dumps(body).encode(), headers={"x-goog-api-key": key, "Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        res = json.loads(r.read().decode())
+    text = "".join(pt.get("text", "") for pt in res["candidates"][0]["content"]["parts"])
+    return json.loads(text[text.find("{"): text.rfind("}") + 1])
+
+
+def gemini_trade_opinion(cfg, side, closed, price):
+    if cfg.get("gemini_filter", "veto") == "off" or not os.environ.get("GEMINI_API_KEY"):
+        return None
+    sl, tp = sl_tp_prices({"side": side, "price": price}, cfg)
+    recent = [[datetime.fromtimestamp(int(k["openTime"]) / 1000, JST).strftime("%m/%d %H:%M"),
+               float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"])] for k in closed[-48:]]
+    prompt = (
+        "あなたは暗号資産の自動売買ボットのリスク担当です。ルール（移動平均クロス）が次の売買サインを出しました。"
+        "直近のローソク足を見て、このエントリーを『go（実行）』か『skip（見送り）』か判断してください。"
+        "ルールは過去データで検証済みなので、基本は go です。急騰・急落の直後で伸びきっている、"
+        "直前の高値・安値に近すぎる、値動きが荒すぎるなど、はっきりした理由がある時だけ skip にしてください。\n"
+        "出力はJSONのみ: {\"decision\": \"go\" または \"skip\", \"confidence\": 0〜100, \"reason\": \"日本語80字以内\"}\n\n"
+        + json.dumps({"symbol": cfg["symbol"], "side": "買い" if side == "BUY" else "売り", "price": price,
+                      "interval": cfg["interval"], "stop_loss": round(sl, 6), "take_profit": round(tp, 6),
+                      "trailing_pct": cfg.get("trail_pct", 0), "candles_[time,open,high,low,close]": recent},
+                     ensure_ascii=False))
+    try:
+        r = gemini_call(prompt)
+        d = str(r.get("decision", "go")).lower()
+        return {"decision": "skip" if d == "skip" else "go", "confidence": int(r.get("confidence", 50)),
+                "reason": str(r.get("reason", ""))[:120]}
+    except Exception as ex:
+        log(f"Geminiに聞けませんでした（ルール通り実行）: {ex!r}")
+        return None
+
+
+def log_gemini(cfg, side, price, op, followed):
+    path = os.path.join(HERE, "gemini_decisions.csv")
+    new = not os.path.exists(path)
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["time_jst", "symbol", "side", "price", "decision", "confidence", "followed", "reason",
+                        "interval", "stop_loss_pct", "take_profit_pct", "trail_pct"])
+        w.writerow([datetime.now(JST).isoformat(), cfg["symbol"], side, price, op["decision"], op["confidence"],
+                    followed, op["reason"], cfg["interval"], cfg["stop_loss_pct"], cfg["take_profit_pct"],
+                    cfg.get("trail_pct", 0)])
+
+
 class Bot:
     def __init__(self, cfg, client=None):
         self.cfg = cfg
@@ -357,6 +418,7 @@ class Bot:
         self.last_candles = []
         self.last_check_ms = None
         self.day_total = lambda: self.day_pnl   # 複数銘柄の時は合計に差し替える
+        self.last_gemini = None
         self.pending = None   # 約定待ちの指値 {"side","size","price","runs","placed_ms","reason"}
 
     # --- 建玉の把握 ---
@@ -534,6 +596,17 @@ class Bot:
         if self.day_total() <= -self.cfg["daily_max_loss_jpy"]:
             log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_total():,.0f}円）")
             return
+        op = gemini_trade_opinion(self.cfg, side, self.last_candles, price)
+        if op:
+            self.last_gemini = {**op, "side": side, "time": datetime.now(JST).strftime("%m/%d %H:%M")}
+            veto = self.cfg.get("gemini_filter", "veto") == "veto" and op["decision"] == "skip" and op["confidence"] >= 60
+            log_gemini(self.cfg, side, price, op, "yes" if veto or op["decision"] == "go" else "no")
+            sym = self.cfg["symbol"].replace("_JPY", "")
+            if veto:
+                log(f"{sym} Geminiの判断で見送り: {op['reason']}")
+                notify(self.cfg, f"[{self.mode}] {sym} {'買い' if side == 'BUY' else '売り'}サインを見送り\n🤖 Gemini: {op['reason']}")
+                return
+            reason = f"{reason}・Gemini {'OK' if op['decision'] == 'go' else '反対（参考）'}"
         size = self.order_size(price)
         if self.cfg.get("entry_order", "limit") == "limit":
             self.place_entry(side, size, reason, price)
@@ -727,6 +800,7 @@ def run_once(cfg, client):
         bot.last_check_ms = st.get("last_check_ms")
         bot.last_price = st.get("last_price")
         bot.pending = st.get("pending")
+        bot.last_gemini = st.get("last_gemini")
         bot.day_pnl = 0.0
         bot.total_pnl = 0.0
         bots.append(bot)
@@ -781,7 +855,7 @@ def run_once(cfg, client):
     for bot in bots:
         state["bots"][bot.cfg["symbol"]] = {"position": bot.position, "last_candle_time": bot.last_candle_time,
                                             "last_check_ms": bot.last_check_ms, "last_price": bot.last_price,
-                                            "pending": bot.pending}
+                                            "pending": bot.pending, "last_gemini": bot.last_gemini}
     for sym in list(state["bots"]):
         if sym not in active and not state["bots"][sym].get("position") and not state["bots"][sym].get("pending"):
             del state["bots"][sym]
@@ -823,7 +897,7 @@ def write_market(cfg, bots, state, margin):
         conv = lambda ks: [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"])] for k in ks]
         out_bots.append({
             "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
-            "price": bot.last_price, "position": bot.position, "pending": bot.pending,
+            "price": bot.last_price, "position": bot.position, "pending": bot.pending, "gemini": bot.last_gemini,
             "candles": conv(bot.last_candles[-96:]), "candles_15m": conv(c15),
             "config": {k: bot.cfg.get(k) for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
                                                    "allow_short", "trail_pct", "entry_order", "limit_wait_runs", "daily_max_loss_jpy", "virtual_capital_jpy",

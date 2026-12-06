@@ -242,6 +242,61 @@ def ask_gemini(summary):
     return out
 
 
+def one_trade(c, t_ms, side, price, sl_pct, tp_pct, trail, notional, spread_pct, max_hours=72):
+    """ある時刻に入っていたら、その後どうなったか（円）。まだ決着していなければ None"""
+    sgn = 1 if side == "BUY" else -1
+    sl, tp, peak = price * (1 - sgn * sl_pct / 100), price * (1 + sgn * tp_pct / 100), price
+    after = [x for x in c if x[0] >= t_ms]
+    if not after:
+        return None
+    for x in after:
+        if trail:
+            if sgn == 1 and peak >= price * (1 + trail / 100):
+                sl = max(sl, peak * (1 - trail / 100))
+            elif sgn == -1 and peak <= price * (1 - trail / 100):
+                sl = min(sl, peak * (1 + trail / 100))
+        hit_sl = x[3] <= sl if sgn == 1 else x[2] >= sl
+        hit_tp = x[2] >= tp if sgn == 1 else x[3] <= tp
+        if hit_sl or hit_tp:
+            exitp = sl if hit_sl else tp
+            return (exitp - price) * notional / price * sgn - notional * spread_pct / 100
+        peak = max(peak, x[2]) if sgn == 1 else min(peak, x[3])
+        if x[0] - t_ms >= max_hours * 3_600_000:
+            return (x[4] - price) * notional / price * sgn - notional * spread_pct / 100
+    return None
+
+
+def grade_gemini(data, spreads, notional, fetcher):
+    """Gemini が「見送り」と言ったサインが、実際にはどうなったかを採点"""
+    path = os.path.join(HERE, "gemini_decisions.csv")
+    if not os.path.exists(path):
+        return {"skips": 0, "graded": 0, "correct": 0, "pnl_if_taken": 0, "items": []}
+    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    items, total, graded, correct = [], 0.0, 0, 0
+    for r in rows:
+        if r["decision"] != "skip":
+            continue
+        t = int(datetime.fromisoformat(r["time_jst"]).timestamp() * 1000)
+        key = (r["symbol"], r["interval"])
+        if key not in data:
+            try:
+                data[key] = fetcher(r["symbol"], r["interval"])
+            except Exception:
+                continue
+        v = one_trade(data[key], t, r["side"], float(r["price"]), float(r["stop_loss_pct"]), float(r["take_profit_pct"]),
+                      float(r.get("trail_pct") or 0), notional, spreads.get(r["symbol"], 0.1))
+        if v is None:
+            continue
+        graded += 1
+        total += v
+        correct_ = 1 if v < 0 else 0
+        correct += correct_
+        items.append({"time": r["time_jst"][5:16], "symbol": r["symbol"], "side": r["side"], "followed": r["followed"],
+                      "pnl_if_taken": round(v), "reason": r["reason"]})
+    return {"skips": sum(1 for r in rows if r["decision"] == "skip"), "graded": graded, "correct": correct,
+            "pnl_if_taken": round(total), "items": items[-10:]}
+
+
 def label(p):
     return (f"{p['symbol'].replace('_JPY', '')} {'15分' if p['interval'] == '15min' else '1時間'}足 "
             f"{p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% "
@@ -312,6 +367,18 @@ def main():
         if cands:
             p, tr, te = max(cands, key=lambda x: score(x[2]))
             per_symbol[sym] = {"params": p, "train": tr, "test": te}
+
+    # --- Gemini の「見送り」判断の採点。見送りで利益を逃している方が多ければ、参考意見に格下げ
+    gemini_grade = grade_gemini(data, spreads, notional, lambda sym, itv: fetch(client, sym, itv, 14))
+    gmode = cfg.get("gemini_filter", "veto")
+    new_gmode = gmode
+    if gemini_grade["graded"] >= 5:
+        if gmode == "veto" and gemini_grade["pnl_if_taken"] > 0:
+            new_gmode = "advisory"
+        elif gmode == "advisory" and gemini_grade["pnl_if_taken"] < 0:
+            new_gmode = "veto"
+    gemini_grade["mode"], gemini_grade["new_mode"] = gmode, new_gmode
+    print(f"Geminiの見送り判断: {gemini_grade['graded']}件採点、もし入っていたら {gemini_grade['pnl_if_taken']:+,}円 → モード {gmode}→{new_gmode}", flush=True)
 
     # --- Google Gemini の意見と改善案（案は同じ検証にかけ、良い時だけ候補に入れる）
     gem = None
@@ -408,6 +475,7 @@ def main():
     except Exception as ex:
         acct = {"ok": False, "items": [{"name": "連携確認", "ok": False, "detail": str(ex)[:120]}]}
     report = {
+        "gemini_filter": gemini_grade,
         "account": acct,
         "gemini": ({"model": gem.get("model"), "comment": gem.get("comment", ""), "checked": gem.get("checked", [])}
                    if gem else None),
@@ -430,6 +498,14 @@ def main():
         print(n)
 
     l7 = live["last7"]
+    if not report_only and new_gmode != gmode:
+        path = os.path.join(HERE, "config.json")
+        raw = json.load(open(path, encoding="utf-8"))
+        raw["gemini_filter"] = new_gmode
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(raw, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        cfg["gemini_filter"] = new_gmode
     if changed:
         path = os.path.join(HERE, "config.json")
         raw = json.load(open(path, encoding="utf-8"))
@@ -451,6 +527,9 @@ def main():
     else:
         msg = (f"🔍 毎日の分析: 今の組み合わせを維持\n" + "\n".join("・" + label(p) for p in current_pf) +
                f"\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）")
+    if new_gmode != gmode:
+        msg += ("\n\n🤖 Geminiの見送り判断で利益を逃していたため、Geminiの意見は参考扱いにしました" if new_gmode == "advisory"
+                else "\n\n🤖 Geminiの見送り判断が損失を避けていたため、Geminiの見送りに従う設定に戻しました")
     msg += "\n\n🔗 GMO連携: " + ("OK" if acct.get("ok") else "⚠ 問題あり（" + ", ".join(i["name"] for i in acct.get("items", []) if not i["ok"]) + "）")
     if acct.get("ok") and not acct.get("funds_ok"):
         msg += "／取引余力0円"

@@ -167,6 +167,7 @@ if (f && s) {
   $("sig").innerHTML = (f > s ? `<span class="up">▲ 上昇トレンド</span>` : `<span class="dn">▼ 下降トレンド</span>`)
     + ` <span class="lbl">短期線が長期線の${f > s ? "上" : "下"} ${Math.abs(gap).toFixed(2)}%。${f > s ? "下に抜けたら売り" : "上に抜けたら買い"}サイン</span>`;
 }
+if (D.gemini) $("sig").innerHTML += `<div class="lbl" style="margin-top:4px">🤖 Gemini（${esc(D.gemini.time)} の${D.gemini.side === "BUY" ? "買い" : "売り"}サイン）: <b style="color:var(--ink)">${D.gemini.decision === "skip" ? "見送り" : "OK"}</b> ${esc(D.gemini.reason)}</div>`;
 
 const tr = D.trades || [];
 const pnls = tr.filter(t => t.action === "CLOSE" && t.pnl_jpy !== "").map(t => Number(t.pnl_jpy));
@@ -324,6 +325,7 @@ window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq
         <div><span class="lbl">いま動かしている銘柄</span><span class="lbl" style="text-align:right">${(O.portfolio_labels || [(O.current && O.current.label) || ""]).map(esc).join("<br>")}</span></div>
         <div><span class="lbl">判定</span><b>${O.adopted ? "より良い設定に切り替えました" : "今の設定を維持"}</b></div>
       </div>
+      ${O.gemini_filter ? `<div class="lbl" style="margin-top:10px">🤖 売買前のGeminiチェック: ${O.gemini_filter.new_mode === "veto" ? "見送りの判断に従う" : O.gemini_filter.new_mode === "advisory" ? "参考意見として記録" : "オフ"}${O.gemini_filter.graded ? `（見送り判断 ${O.gemini_filter.graded}件中 ${O.gemini_filter.correct}件が正解）` : "（まだ採点できる見送りなし）"}</div>` : ""}
       ${O.account ? `<div style="margin-top:14px;padding:12px;border:1px solid ${O.account.ok ? "var(--line)" : "var(--dn)"};border-radius:10px"><h2 style="font-size:14px;margin:0 0 6px">🔗 GMOコインとの連携 <span class="${O.account.ok ? "up" : "dn"}">${O.account.ok ? "OK" : "問題あり"}</span></h2>${(O.account.items || []).filter(i => !i.ok || i.name === "取引余力").map(i => `<div class="lbl">${i.ok ? "✓" : "✕"} ${esc(i.name)}${i.detail ? "：" + esc(i.detail) : ""}</div>`).join("")}</div>` : ""}
       ${O.gemini ? `<div style="margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:10px"><h2 style="font-size:14px;margin:0 0 6px">🤖 Geminiの意見 <span class="lbl" style="font-weight:400">${esc(O.gemini.model || "")}</span></h2><p style="margin:0 0 8px;font-size:14px;line-height:1.7">${esc(O.gemini.comment || "")}</p>${(O.gemini.checked || []).map(c => `<div class="lbl" style="padding:4px 0;border-top:1px solid var(--line)">案: ${esc(c.label || "（値が不正）")}${c.reason ? "<br>理由: " + esc(c.reason) : ""}<br>→ <b style="color:var(--ink)">${esc(c.result)}</b></div>`).join("")}</div>` : ""}
       <p class="lbl" style="margin:8px 0 0">損益の数字は、実際の仮想取引の結果だけを表示しています。設定の見直しでは、${O.tested}通りの設定を過去の値動きで比べています。</p>
