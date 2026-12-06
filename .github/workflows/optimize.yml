@@ -1,8 +1,8 @@
-name: 戦略の自動調整
+name: 毎日の分析と自動調整
 
 on:
   schedule:
-    - cron: "17 15 * * 6"   # 毎週日曜 0:17（日本時間）
+    - cron: "17 20 * * *"   # 毎日 5:17（日本時間）
   workflow_dispatch:
     inputs:
       intervals:
@@ -35,7 +35,7 @@ jobs:
         run: |
           git config user.name "gmo-bot"
           git config user.email "gmo-bot@users.noreply.github.com"
-          git add config.json optimize_report.json
+          git add config.json optimize_report.json; [ -f changes.csv ] && git add changes.csv || true
           git diff --cached --quiet && exit 0
           git commit -q -m "戦略の自動調整"
           for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done

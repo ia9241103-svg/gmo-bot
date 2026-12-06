@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-戦略の自動調整（ウォークフォワード方式）
+戦略の自動調整（毎日・ウォークフォワード方式＋仮想取引の実績分析）
 
 1. GMOコインの過去 N 日分のローソク足を取得
 2. 前半（学習期間）で、いろいろな設定の成績を計算し、一番良い設定を探す
@@ -125,6 +125,25 @@ def score(r):
     return r["pnl"] + 0.5 * r["max_dd"]
 
 
+def analyze_live(cfg):
+    """仮想（または本番）取引の実績を分析する"""
+    import csv
+    path = os.path.join(HERE, cfg["log_csv"])
+    rows = list(csv.DictReader(open(path, encoding="utf-8"))) if os.path.exists(path) else []
+    closes = [r for r in rows if r["action"] == "CLOSE" and r["pnl_jpy"] not in ("", None)]
+    now = datetime.now(JST)
+
+    def stat(rs):
+        p = [float(r["pnl_jpy"]) for r in rs]
+        w = [x for x in p if x > 0]
+        l = [x for x in p if x <= 0]
+        return {"trades": len(p), "pnl": round(sum(p)), "win_rate": round(len(w) / len(p) * 100) if p else 0,
+                "avg_win": round(sum(w) / len(w)) if w else 0, "avg_loss": round(sum(l) / len(l)) if l else 0,
+                "by_reason": {k: sum(1 for r in rs if r["reason"].startswith(k)) for k in ("損切り", "利確", "逆シグナル")}}
+    last7 = [r for r in closes if datetime.fromisoformat(r["time_jst"]) >= now - timedelta(days=7)]
+    return {"all": stat(closes), "last7": stat(last7)}
+
+
 def split_index(c):
     cut = (datetime.now(JST) - timedelta(days=TEST_DAYS)).timestamp() * 1000
     for i, x in enumerate(c):
@@ -139,7 +158,7 @@ def main():
     keys = list(GRID)
     current = {k: cfg[k] for k in keys}
     data = {}
-    for itv in GRID["interval"]:
+    for itv in sorted(set(GRID["interval"]) | {current["interval"]}):
         print(f"{itv} の過去{DAYS}日分を取得中…", flush=True)
         data[itv] = fetch(client, cfg["symbol"], itv, DAYS)
         print(f"  {len(data[itv])}本", flush=True)
@@ -157,7 +176,7 @@ def main():
         results.append((score(tr), p, tr))
     results.sort(key=lambda x: x[0], reverse=True)
 
-    cur_c = data.get(current["interval"]) or data["1hour"]
+    cur_c = data[current["interval"]]
     ck = split_index(cur_c)
     cur_train = simulate(cur_c, current, cfg["size"], 0, ck)
     cur_test = simulate(cur_c, current, cfg["size"], ck)
@@ -170,13 +189,20 @@ def main():
         top.append((p, tr, te))
     best = max(top, key=lambda x: score(x[2])) if top else None
 
-    adopt = os.environ.get("OPT_REPORT_ONLY") != "1" and bool(best) and best[2]["pnl"] > 0 and score(best[2]) > score(cur_test) and best[0] != current
+    live = analyze_live(cfg)
+    # 毎日入れ替わってブレないように、はっきり良い時だけ乗り換える
+    margin = max(cfg["size"] * 100_000, abs(cur_test["pnl"]) * 0.15)   # 0.1 BTCなら1万円
+    if live["last7"]["trades"] >= 3 and live["last7"]["pnl"] > 0 and cur_test["pnl"] > 0:
+        margin *= 2  # 今の設定が実績でも勝っている時は、さらに慎重に
+    adopt = (os.environ.get("OPT_REPORT_ONLY") != "1" and bool(best) and best[0] != current
+             and best[2]["pnl"] > 0 and score(best[2]) > score(cur_test) + margin)
     report = {
         "run_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
         "days": DAYS, "test_days": TEST_DAYS, "spread_pct": SPREAD_PCT,
         "lev_fee_pct_per_day": LEV_FEE_PCT_PER_DAY, "tested": len(results),
         "current": {"params": current, "train": cur_train, "test": cur_test},
         "top": [{"params": p, "train": tr, "test": te} for p, tr, te in top],
+        "live": live, "margin": round(margin),
         "adopted": adopt,
         "new_params": best[0] if adopt else None,
     }
@@ -204,8 +230,19 @@ def main():
                f"直近{TEST_DAYS}日の検証: {best[2]['pnl']:+,}円（今の設定 {cur_test['pnl']:+,}円）")
         print("\n" + msg)
         notify(cfg, msg)
+        import csv
+        lp = os.path.join(HERE, "changes.csv")
+        new = not os.path.exists(lp)
+        with open(lp, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["date", "before", "after", "test_before", "test_after", "live7_pnl"])
+            fmt = lambda p: f"{p['interval']} {p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% {'売あり' if p['allow_short'] else '買のみ'}"
+            w.writerow([report["run_at"], fmt(current), fmt(best[0]), cur_test["pnl"], best[2]["pnl"], live["last7"]["pnl"]])
     else:
-        msg = f"🔍 戦略チェック: 今の設定を維持（直近{TEST_DAYS}日の検証 {cur_test['pnl']:+,}円）"
+        l7 = live["last7"]
+        msg = (f"🔍 毎日の分析: 今の設定を維持\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）\n"
+               f"過去データ検証 直近{TEST_DAYS}日 {cur_test['pnl']:+,}円")
         print("\n" + msg)
         notify(cfg, msg)
 

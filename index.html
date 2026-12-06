@@ -109,6 +109,8 @@ h2{font:600 16px "Space Grotesk","Noto Sans JP",sans-serif;margin:0 0 10px}
   </div>
 </div>
 
+<div class="card" style="margin-top:12px" id="ai"></div>
+
 <div class="card" style="margin-top:12px">
   <h2>資金の推移</h2>
   <div class="fig" style="min-height:200px"><svg id="eq" role="img" aria-label="資金の推移"></svg></div>
@@ -296,6 +298,25 @@ const drawEq = () => {
 };
 window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq); window._ro2.observe($("eq"));
 
+{
+  const O = D.opt, el = $("ai");
+  if (!O) { el.innerHTML = `<h2>毎日の分析</h2><p class="lbl" style="margin:0">毎朝5時すぎに、仮想取引の成績と直近の値動きを分析して、設定を見直します。</p>`; }
+  else {
+    const L = O.live || {all: {trades: 0}, last7: {trades: 0, pnl: 0, win_rate: 0, by_reason: {}}}, l7 = L.last7, cur = O.current.test, best = O.top && O.top.length ? O.top.reduce((a, b) => (b.test.pnl > a.test.pnl ? b : a)) : null;
+    const pn = v => `<span class="num ${cls(v)}">${yen(v, 1)}</span>`;
+    const ch = (D.changes || []).slice(-5).reverse();
+    el.innerHTML = `<h2>毎日の分析 <span class="lbl" style="font-weight:400">${esc(O.run_at)}</span></h2>
+      <div class="rows">
+        <div><span class="lbl">仮想取引 直近7日</span><span>${pn(l7.pnl)} <span class="lbl">${l7.trades}回・勝率${l7.win_rate}%</span></span></div>
+        <div><span class="lbl">決済の内訳</span><span class="lbl">利確 ${l7.by_reason["利確"] || 0}・損切り ${l7.by_reason["損切り"] || 0}・逆サイン ${l7.by_reason["逆シグナル"] || 0}</span></div>
+        <div><span class="lbl">今の設定（直近${O.test_days}日で検証）</span>${pn(cur.pnl)}</div>
+        ${best ? `<div><span class="lbl">ほかの候補で最良</span>${pn(best.test.pnl)}</div>` : ""}
+        <div><span class="lbl">判定</span><b>${O.adopted ? "より良い設定に切り替えました" : "今の設定を維持"}</b></div>
+      </div>
+      <p class="lbl" style="margin:8px 0 0">${O.tested}通りの設定を、スプレッドとレバレッジ手数料込みで比較。乗り換えは、検証で ${yen(O.margin || 0)} 以上良い時だけ。</p>
+      ${ch.length ? `<h2 style="margin-top:14px;font-size:14px">変更の履歴</h2>` + ch.map(c => `<div class="lbl" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="num">${esc(c.date)}</span><br>${esc(c.before)} → <b style="color:var(--ink)">${esc(c.after)}</b></div>`).join("") : ""}`;
+  }
+}
 $("log").innerHTML = tr.length ? `<table><thead><tr><th>日時</th><th>内容</th><th class="r">価格</th><th class="r">損益</th></tr></thead><tbody>`
   + tr.slice(-20).reverse().map(t => { const p = t.pnl_jpy === "" ? null : Number(t.pnl_jpy);
     const what = (t.action === "OPEN" ? "新規" : "決済") + (t.side === "BUY" ? "買い" : "売り") + (t.action === "CLOSE" ? `（${esc(t.reason)}）` : "");
@@ -311,6 +332,8 @@ async function load() {
     const q = "?t=" + Date.now();
     const d = await (await fetch("data.json" + q, {cache: "no-store"})).json();
     try { const r = await fetch("trades.csv" + q, {cache: "no-store"}); d.trades = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.trades = []; }
+    try { const r = await fetch("optimize_report.json" + q, {cache: "no-store"}); d.opt = r.ok ? await r.json() : null; } catch (e) { d.opt = null; }
+    try { const r = await fetch("changes.csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
     document.getElementById("err").innerHTML = "";
     try { render(d); } catch (e) { console.error(e); document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
   } catch (e) { document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">データを読み込めませんでした。少し待ってから開き直してください。</div>'; }
