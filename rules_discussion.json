@@ -1,0 +1,143 @@
+{
+ "run_at": "2026-12-06 23:13",
+ "model": "gemini-4-hydrogen",
+ "log": [
+  {
+   "speaker": "Hydrogen",
+   "round": 1,
+   "text": "移動平均クロス単体では横ばいのだましやトレンド逆行によるDDが目立つ。特にDOGEは直近でDDが悪化し、SOLは1%の狭い損切りで勝率が低い。過学習を避けるためフィルターは1〜2個に抑え、trend_maでの大局順張りや、atr_min・confirm・rsi_maxによるレンジ及び高値掴みの回避を銘柄の損切り幅やボラに合わせて提案する。"
+  },
+  {
+   "speaker": "検証",
+   "round": 1,
+   "text": "6案を検証。両方の期間で今より良かったのは0案",
+   "items": [
+    {
+     "symbol": "BTC_JPY",
+     "filters": {
+      "trend_ma": 200,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
+     },
+     "train": -12643,
+     "test": 46391,
+     "trades": 14,
+     "better_both": false
+    },
+    {
+     "symbol": "BTC_JPY",
+     "filters": {
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0.2,
+      "confirm": 1
+     },
+     "train": 14933,
+     "test": 47,
+     "trades": 29,
+     "better_both": false
+    },
+    {
+     "symbol": "DOGE_JPY",
+     "filters": {
+      "trend_ma": 100,
+      "rsi_max": 0,
+      "atr_min": 0.4,
+      "confirm": 0
+     },
+     "train": 11247,
+     "test": 5432,
+     "trades": 17,
+     "better_both": false
+    },
+    {
+     "symbol": "DOGE_JPY",
+     "filters": {
+      "trend_ma": 200,
+      "rsi_max": 70,
+      "atr_min": 0,
+      "confirm": 1
+     },
+     "train": -23493,
+     "test": -1968,
+     "trades": 16,
+     "better_both": false
+    },
+    {
+     "symbol": "SOL_JPY",
+     "filters": {
+      "trend_ma": 200,
+      "rsi_max": 70,
+      "atr_min": 0,
+      "confirm": 0
+     },
+     "train": 29950,
+     "test": 25375,
+     "trades": 11,
+     "better_both": false
+    },
+    {
+     "symbol": "SOL_JPY",
+     "filters": {
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0.4,
+      "confirm": 1
+     },
+     "train": 35265,
+     "test": 12790,
+     "trades": 20,
+     "better_both": false
+    }
+   ]
+  },
+  {
+   "speaker": "Hydrogen",
+   "round": 2,
+   "text": "（混雑で返事がありませんでした。1回目の結果だけで判断します）"
+  },
+  {
+   "speaker": "検証",
+   "round": 2,
+   "text": "0案を検証。両方の期間で今より良かったのは0案",
+   "items": []
+  },
+  {
+   "speaker": "Hydrogen",
+   "round": 3,
+   "text": "検証の結果、採用されたフィルターはなく、全銘柄で学習・テスト両期間ともにベースラインを上回る条件は見つかりませんでした。一部の条件では片方の期間のみ改善したものの他方で大きく悪化しており、フィルター追加は過学習や機会損失を招いています。現時点ではベースラインのルールを維持するのが最も妥当です。今後の注意点として、各検証の取引回数が11〜29回と少なく統計的信頼性に乏しい点が挙げられます。少数の取引結果に左右されやすいため、今後は検証期間を延ばすなどサンプル数を十分に確保し、再現性を見極めながら慎重に運用する必要があります。"
+  }
+ ],
+ "baseline": {
+  "BTC_JPY": {
+   "filters": {
+    "trend_ma": 0,
+    "rsi_max": 0,
+    "atr_min": 0,
+    "confirm": 0
+   },
+   "label": "追加条件なし"
+  },
+  "DOGE_JPY": {
+   "filters": {
+    "trend_ma": 0,
+    "rsi_max": 0,
+    "atr_min": 0,
+    "confirm": 0
+   },
+   "label": "追加条件なし"
+  },
+  "SOL_JPY": {
+   "filters": {
+    "trend_ma": 0,
+    "rsi_max": 0,
+    "atr_min": 0,
+    "confirm": 0
+   },
+   "label": "追加条件なし"
+  }
+ },
+ "adopted": {},
+ "report_only": false
+}
