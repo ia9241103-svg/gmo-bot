@@ -270,12 +270,12 @@ if (!window._chartBound) { window._chartBound = true;
       ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(lab, Math.max(tw / 2, Math.min(W - PR - tw / 2, x)), H - PB / 2); ctx.textAlign = "left";
       G = { i, cs }; } else G = { i: n - 1, cs };
     const c = G.cs[G.i], pc = G.cs[G.i - 1], ch = pc ? c[4] - pc[4] : c[4] - c[1], k = ch >= 0 ? "u" : "d";
-    document.getElementById("ohlc").innerHTML = `<span><b>${dl(c[0])}</b></span><span><b>始</b>${fmt(c[1])}</span><span><b>高</b><span class="u">${fmt(c[2])}</span></span><span><b>安</b><span class="d">${fmt(c[3])}</span></span><span><b>終</b>${fmt(c[4])}</span><span class="${k}">${ch >= 0 ? "+" : "−"}${fmt(Math.abs(ch))}</span>`;
+    document.getElementById("ohlc").innerHTML = `<span><b>${dl(c[0])}</b></span><span><b>始</b>${fmt(c[1])}</span><span><b>高</b><span class="u">${fmt(c[2])}</span></span><span><b>安</b><span class="d">${fmt(c[3])}</span></span><span><b>終</b>${fmt(c[4])}</span><span class="${k}">${ch >= 0 ? "+" : "−"}${Math.abs(ch).toLocaleString("ja-JP", {maximumFractionDigits: c[4] >= 1000 ? 0 : c[4] >= 100 ? 2 : 3})}</span>`;
     document.querySelectorAll("#tf button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tf === CH.tf));
   }
   window._drawChart = draw;
   new ResizeObserver(draw).observe(wrap);
-  document.getElementById("tf").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; CH.tf = b.dataset.tf; CH.off = 0; CH.cross = null; draw(); });
+  document.getElementById("tf").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; CH.tf = b.dataset.tf; CH.off = 0; CH.cross = null; draw(); window.liveCandles && window.liveCandles(); });
   const pts = new Map(); let start = null, moved = false;
   const rel = e => { const r = wrap.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   wrap.addEventListener("pointerdown", e => { wrap.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e)); moved = false;
@@ -344,13 +344,15 @@ function renderSel() {
     const list = d.bots, sel = list.find(b => b.symbol === window._selSym) || list[0];
     window._selSym = sel.symbol;
     const un = b => b.position && b.price ? (b.position.side === "BUY" ? b.price - b.position.price : b.position.price - b.price) * b.position.size : 0;
-    D = { ...d, ...sel, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0) };
+    const sx = { ...sel, candles: mergeK(sel.candles || [], liveKl[sel.symbol + "|1hour"]), candles_15m: mergeK(sel.candles_15m || [], liveKl[sel.symbol + "|15min"]), price: livePx[sel.symbol] || sel.price };
+    D = { ...d, ...sx, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0) };
     const el = document.getElementById("coins");
     el.innerHTML = list.map(b => { const u = un(b); return `<button data-s="${esc(b.symbol)}" aria-pressed="${b.symbol === sel.symbol}">${esc(b.symbol.replace("_JPY", ""))}${b.closing_only ? " ・決済待ち" : ""}<small>${b.position ? `${b.position.side === "BUY" ? "買い" : "売り"} <span class="${u >= 0 ? "up" : "dn"}">${u >= 0 ? "+" : "−"}${Math.round(Math.abs(u)).toLocaleString("ja-JP")}円</span>` : "待機中"}</small></button>`; }).join("");
   }
   render(D);
+  const lv = document.getElementById("live"); if (lv) lv.textContent = window._liveOK ? "● ライブ（価格10秒・チャート30秒ごと）" : "";
 }
-document.getElementById("coins").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window._selSym = b.dataset.s; if (window._chart) { window._chart.off = 0; window._chart.cross = null; } renderSel(); });
+document.getElementById("coins").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window._selSym = b.dataset.s; window._sym = b.dataset.s; if (window._chart) { window._chart.off = 0; window._chart.cross = null; } renderSel(); livePrice(); liveCandles(); });
 async function load() {
   try {
     const q = "?t=" + Date.now();
@@ -360,18 +362,34 @@ async function load() {
     try { const r = await fetch("changes.csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
     document.getElementById("err").innerHTML = "";
     window._last = d;
-    try { renderSel(); } catch (e) { console.error(e); document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
+    const first = !window._loadedOnce; window._loadedOnce = true;
+    try { renderSel(); if (first) { livePrice(); liveCandles(); } } catch (e) { console.error(e); document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
   } catch (e) { document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">データを読み込めませんでした。少し待ってから開き直してください。</div>'; }
 }
+const liveKl = {}, livePx = {};
+const mergeK = (base, extra) => { if (!extra || !extra.length) return base; const m = new Map(base.map(c => [c[0], c])); extra.forEach(c => m.set(c[0], c)); return [...m.values()].sort((a, b) => a[0] - b[0]); };
 async function livePrice() {
+  const sym = window._sym; if (!sym) return;
   try {
-    const r = await fetch("https://api.coin.z.com/public/v1/ticker?symbol=" + (window._sym || "BTC_JPY"), {cache: "no-store"});
-    const j = await r.json(); const p = Number(j.data[0].last);
-    if (p) { document.getElementById("px").textContent = window._pxf(p); document.getElementById("live").textContent = "価格はリアルタイム（10秒ごと）"; }
+    const j = await (await fetch("https://api.coin.z.com/public/v1/ticker?symbol=" + sym, {cache: "no-store"})).json();
+    const p = Number(j.data[0].last); if (!p) return;
+    livePx[sym] = p; window._liveOK = true; renderSel();
+  } catch (e) {}
+}
+window.liveCandles = () => liveCandles();
+async function liveCandles() {
+  const sym = window._sym; if (!sym) return;
+  const tf = window._chart && window._chart.tf === "1h" ? "1hour" : "15min";
+  const ds = new Date(Date.now() + 3 * 36e5).toISOString().slice(0, 10).replace(/-/g, "");
+  try {
+    const j = await (await fetch(`https://api.coin.z.com/public/v1/klines?symbol=${sym}&interval=${tf}&date=${ds}`, {cache: "no-store"})).json();
+    liveKl[sym + "|" + tf] = j.data.map(k => [Number(k.openTime), Number(k.open), Number(k.high), Number(k.low), Number(k.close)]);
+    window._liveOK = true; renderSel();
   } catch (e) {}
 }
 load(); setInterval(load, 60000);
 livePrice(); setInterval(livePrice, 10000);
+liveCandles(); setInterval(liveCandles, 30000);
 }
 </script>
 </body>
