@@ -191,6 +191,22 @@ class GmoClient:
     def ticker(self, symbol):
         return self.public_get("/v1/ticker", {"symbol": symbol})[0]
 
+    def orderbook(self, symbol):
+        return self.public_get("/v1/orderbooks", {"symbol": symbol})
+
+
+def book_fill(book, side, size):
+    """板を上から順に食べた時の平均約定価格（買いは売り板 asks、売りは買い板 bids）。足りなければ None"""
+    levels = book.get("asks" if side == "BUY" else "bids") or []
+    left, cost = float(size), 0.0
+    for lv in levels:
+        q = min(left, float(lv["size"]))
+        cost += q * float(lv["price"])
+        left -= q
+        if left <= 1e-12:
+            return cost / float(size)
+    return None
+
     def klines(self, symbol, interval, days=3):
         """直近 days 日分のローソク足（古い順、重複除去）"""
         out = {}
@@ -365,6 +381,18 @@ class Bot:
         r = self.rule()
         return max(float(r["minOrderSize"]), floor_step(self.cfg["notional_jpy"] / price, r["sizeStep"]))
 
+    def market_fill(self, side, size, fallback):
+        """仮想取引: 今の板で成行注文したらいくらで約定するか"""
+        try:
+            px_ = book_fill(self.client.orderbook(self.cfg["symbol"]), side, size)
+            if px_:
+                return px_
+            log(f"{self.cfg['symbol']} 板が薄く {size} を約定しきれない量です")
+        except Exception as ex:
+            log(f"板の取得に失敗（概算で続行）: {ex!r}")
+        hs = getattr(self, "half_spread", 0) or 0
+        return fallback + hs if side == "BUY" else fallback - hs
+
     def ensure_stop(self):
         """本番: 建玉に損切りの逆指値が付いていなければ取引所に出す"""
         if self.cfg["dry_run"] or not self.position:
@@ -408,6 +436,7 @@ class Bot:
             price = self.position["price"] if self.position else price
             self.ensure_stop()
         else:
+            price = self.market_fill(side, size, price)
             self.position = {"side": side, "size": size, "price": price}
         if self.position:
             self.position["peak"] = self.position["price"]
@@ -417,8 +446,15 @@ class Bot:
         notify(self.cfg, f"[{self.mode}] {sym} 新規{'買い' if side == 'BUY' else '売り'} {size} @ {px(price)}円（{reason}）")
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "OPEN", side, size, price, "", reason])
 
-    def close(self, price, reason):
+    def close(self, price, reason, market=True):
         p = self.position
+        if self.cfg["dry_run"]:
+            close_side = "SELL" if p["side"] == "BUY" else "BUY"
+            if market:  # 成行で決済したことにする（逆シグナル・手動など）
+                price = self.market_fill(close_side, p["size"], price)
+            elif reason != "利確":  # 逆指値（損切り）は触れた後に成行になるので、半スプレッド分不利に
+                hs = getattr(self, "half_spread", 0) or 0
+                price = price - hs if close_side == "SELL" else price + hs
         if not self.cfg["dry_run"]:
             try:
                 self.client.cancel_close_orders(self.cfg["symbol"])
@@ -452,6 +488,10 @@ class Bot:
         t = self.client.ticker(self.cfg["symbol"])
         price = float(t["last"])
         self.last_price = price
+        try:
+            self.half_spread = (float(t["ask"]) - float(t["bid"])) / 2
+        except Exception:
+            self.half_spread = 0
         candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
         now_ms = int(time.time() * 1000)
 
@@ -468,9 +508,9 @@ class Bot:
                 lo = min([float(c["low"]) for c in seen] + [price])
                 trailed = sl != sl_tp_prices({**self.position, "peak": None}, self.cfg)[0]
                 if (lo <= sl) if buy else (hi >= sl):
-                    self.close(sl, "トレーリング決済" if trailed else "損切り")
+                    self.close(sl, "トレーリング決済" if trailed else "損切り", market=False)
                 elif (hi >= tp) if buy else (lo <= tp):
-                    self.close(tp, "利確")
+                    self.close(tp, "利確", market=False)
                 else:
                     update_peak(self.position, hi, lo)
             else:
