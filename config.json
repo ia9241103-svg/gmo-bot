@@ -63,5 +63,6 @@
     }
   ],
   "trail_pct": 2.0,
-  "entry_order": "market"
+  "entry_order": "market",
+  "gemini_filter": "off"
 }

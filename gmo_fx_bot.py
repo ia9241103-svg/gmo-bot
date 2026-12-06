@@ -47,7 +47,7 @@ DEFAULT_CONFIG = {
     "entry_order": "limit",       # 新規注文: "limit"=板を見て指値 / "market"=成行
     "limit_wait_runs": 2,         # 指値が約定しない時、何回まで待つか
     "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）
-    "gemini_filter": "veto",      # 売買の前に Gemini Hydrogen に聞く: "veto"=見送りの判断に従う / "advisory"=意見を記録するだけ / "off"             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
+    "gemini_filter": "off",       # 売買の前に Gemini Hydrogen に聞く: "veto"=見送りの判断に従う / "advisory"=意見を記録するだけ / "off"             # トレーリングストップ（%）。含み益がこの%を超えたら、最高値からこの%下に損切りを引き上げる。0で無効
     "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
     "poll_seconds": 60,           # 価格チェック間隔
     "dry_run": True,              # True: 注文を出さず記録だけ（最初は必ずTrue）

@@ -27,7 +27,6 @@ jobs:
           GMO_API_KEY: ${{ secrets.GMO_API_KEY }}
           GMO_API_SECRET: ${{ secrets.GMO_API_SECRET }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 gmo_fx_bot.py once
 
       - name: ダッシュボードと記録を保存
