@@ -607,7 +607,7 @@ class Bot:
             log(f"{self.cfg['symbol']} 直近の先物の偏りにより見送り: {' / '.join(rr.get('why', []))}")
             return
         rg = self.cfg.get("market_regime") or {}
-        if rg.get("expires_ms", 0) > time.time() * 1000:
+        if rg.get("expires_ms", 0) > time.time() * 1000 and not rr:  # 直近のデータがある時は、前日の判定より直近を優先
             if (side == "BUY" and rg.get("no_long")) or (side == "SELL" and rg.get("no_short")):
                 log(f"{self.cfg['symbol']} 今日の相場判定により{'買い' if side == 'BUY' else '売り'}を見送り")
                 return
