@@ -18,6 +18,7 @@ import os
 import time
 from datetime import datetime, timedelta
 
+from market_context import gather as gather_market, decide_regime
 from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify, portfolio, STRAT_KEYS, account_check
 
 DAYS = 90
@@ -330,7 +331,14 @@ def main():
         except Exception:
             spreads[sym] = 0.1
     cur_syms = {e["symbol"] for e in current_pf}
-    usable = [x for x in symbols if spreads[x] <= MAX_SPREAD_PCT or x in cur_syms]
+    # --- 相場の空気（CryptoQuant・CoinGecko・GMOの売買代金）
+    try:
+        market = gather_market(client, symbols, notional)
+    except Exception as ex:
+        market = {"notes": [f"相場データの取得に失敗: {ex!r}"[:120]], "thin_symbols": []}
+    regime = decide_regime(market)
+    print("今日の相場:", " / ".join(regime["reasons"]), flush=True)
+    usable = [x for x in symbols if (spreads[x] <= MAX_SPREAD_PCT and x not in market.get("thin_symbols", [])) or x in cur_syms]
     print("スプレッド(%):", {k: round(v, 3) for k, v in spreads.items()}, flush=True)
 
     intervals = sorted(set(PARAMS["interval"]) | {e["interval"] for e in current_pf})
@@ -391,6 +399,7 @@ def main():
             "spreads_pct": {k: round(v, 3) for k, v in spreads.items() if k in usable},
             "best_per_symbol": {k: {"params": v["params"], "train": v["train"], "test": v["test"]} for k, v in per_symbol.items()},
             "notional_jpy_per_trade": notional,
+            "market_context": market, "todays_rules": regime["reasons"],
             "allowed": {**{k: v for k, v in PARAMS.items()}, "symbol": usable},
         }
         gem = ask_gemini(summary)
@@ -475,6 +484,7 @@ def main():
     except Exception as ex:
         acct = {"ok": False, "items": [{"name": "連携確認", "ok": False, "detail": str(ex)[:120]}]}
     report = {
+        "market": {**market, "regime": regime},
         "gemini_filter": gemini_grade,
         "account": acct,
         "gemini": ({"model": gem.get("model"), "comment": gem.get("comment", ""), "checked": gem.get("checked", [])}
@@ -498,6 +508,13 @@ def main():
         print(n)
 
     l7 = live["last7"]
+    if not report_only:
+        path = os.path.join(HERE, "config.json")
+        raw = json.load(open(path, encoding="utf-8"))
+        raw["market_regime"] = regime
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(raw, f, indent=2, ensure_ascii=False)
+            f.write("\n")
     if not report_only and new_gmode != gmode:
         path = os.path.join(HERE, "config.json")
         raw = json.load(open(path, encoding="utf-8"))
@@ -527,6 +544,7 @@ def main():
     else:
         msg = (f"🔍 毎日の分析: 今の組み合わせを維持\n" + "\n".join("・" + label(p) for p in current_pf) +
                f"\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）")
+    msg += "\n\n🌡 今日の相場: " + " / ".join(regime["reasons"])
     if new_gmode != gmode:
         msg += ("\n\n🤖 Geminiの見送り判断で利益を逃していたため、Geminiの意見は参考扱いにしました" if new_gmode == "advisory"
                 else "\n\n🤖 Geminiの見送り判断が損失を避けていたため、Geminiの見送りに従う設定に戻しました")

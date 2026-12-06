@@ -602,6 +602,11 @@ class Bot:
         if getattr(self, "storm", False):
             log(f"{self.cfg['symbol']} 嵐モード中のため新規注文を見送り")
             return
+        rg = self.cfg.get("market_regime") or {}
+        if rg.get("expires_ms", 0) > time.time() * 1000:
+            if (side == "BUY" and rg.get("no_long")) or (side == "SELL" and rg.get("no_short")):
+                log(f"{self.cfg['symbol']} 今日の相場判定により{'買い' if side == 'BUY' else '売り'}を見送り")
+                return
         peers = getattr(self, "peers", [])
         same = sum(1 for b in peers if b is not self and ((b.position and b.position["side"] == side) or (b.pending and b.pending["side"] == side)))
         if same >= self.cfg.get("max_same_side", 2):
@@ -843,6 +848,9 @@ def run_once(cfg, client):
                     log(f"嵐モード: {sym} 2時間の値幅 {mv:.1f}%")
         except Exception as ex:
             log(f"嵐チェック失敗 {sym}: {ex!r}")
+    rg = cfg.get("market_regime") or {}
+    if rg.get("expires_ms", 0) > now_ms and rg.get("storm_until_ms", 0) > storm_until:
+        storm_until = rg["storm_until_ms"]
     state["storm_until"] = storm_until
     for bot in bots:
         bot.storm = storm_until > now_ms
