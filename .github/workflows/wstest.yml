@@ -1,0 +1,18 @@
+name: wstest
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pip install websockets
+      - run: |
+          python3 - <<'PY'
+          import asyncio, json, websockets
+          async def m():
+              async with websockets.connect("wss://api.coin.z.com/ws/public/v1", origin="https://ia9241103-svg.github.io") as w:
+                  await w.send(json.dumps({"command":"subscribe","channel":"ticker","symbol":"BTC_JPY"}))
+                  await asyncio.sleep(1.2)
+                  await w.send(json.dumps({"command":"subscribe","channel":"trades","symbol":"BTC_JPY"}))
+                  for _ in range(6): print((await asyncio.wait_for(w.recv(),30))[:200])
+          asyncio.run(m())
+          PY
