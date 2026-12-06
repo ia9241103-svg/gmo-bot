@@ -1,12 +1,12 @@
 {
-  "symbol": "BTC_JPY",
+  "symbol": "LINK_JPY",
   "size": 0.1,
   "interval": "1hour",
-  "fast_period": 5,
-  "slow_period": 26,
+  "fast_period": 12,
+  "slow_period": 20,
   "allow_short": true,
   "stop_loss_pct": 1.0,
-  "take_profit_pct": 2.0,
+  "take_profit_pct": 6.0,
   "daily_max_loss_jpy": 30000,
   "poll_seconds": 15,
   "dry_run": true,
@@ -29,31 +29,35 @@
   ],
   "portfolio": [
     {
+      "trail_pct": 2.0,
+      "symbol": "LINK_JPY",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 20,
+      "stop_loss_pct": 1.0,
+      "take_profit_pct": 6.0,
+      "allow_short": true
+    },
+    {
+      "symbol": "XRP_JPY",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 40,
+      "stop_loss_pct": 2.0,
+      "take_profit_pct": 4.0,
+      "allow_short": true,
+      "trail_pct": 0.0
+    },
+    {
       "symbol": "BTC_JPY",
       "interval": "1hour",
       "fast_period": 5,
       "slow_period": 26,
       "stop_loss_pct": 1.0,
       "take_profit_pct": 2.0,
-      "allow_short": true
-    },
-    {
-      "symbol": "LTC_JPY",
-      "interval": "1hour",
-      "fast_period": 9,
-      "slow_period": 40,
-      "stop_loss_pct": 1.0,
-      "take_profit_pct": 6.0,
-      "allow_short": true
-    },
-    {
-      "symbol": "LINK_JPY",
-      "interval": "1hour",
-      "fast_period": 12,
-      "slow_period": 20,
-      "stop_loss_pct": 1.0,
-      "take_profit_pct": 4.0,
-      "allow_short": true
+      "allow_short": true,
+      "trail_pct": 0.0
     }
-  ]
+  ],
+  "trail_pct": 2.0
 }
