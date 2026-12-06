@@ -167,6 +167,7 @@ if (f && s) {
   $("sig").innerHTML = (f > s ? `<span class="up">▲ 上昇トレンド</span>` : `<span class="dn">▼ 下降トレンド</span>`)
     + ` <span class="lbl">短期線が長期線の${f > s ? "上" : "下"} ${Math.abs(gap).toFixed(2)}%。${f > s ? "下に抜けたら売り" : "上に抜けたら買い"}サイン</span>`;
 }
+if (D.recent) $("sig").innerHTML += `<div class="lbl" style="margin-top:4px">🌡 直近の先物: 資金調達率 ${(D.recent.funding_h * 100).toFixed(4)}%/時${D.recent.oi_chg != null ? `・建玉 数時間で ${D.recent.oi_chg > 0 ? "+" : ""}${D.recent.oi_chg}%` : ""}${(D.recent.why || []).length ? "<br><b style='color:var(--ink)'>" + D.recent.why.map(esc).join(" / ") + "</b>" : "（偏りなし）"}</div>`;
 if (D.gemini) $("sig").innerHTML += `<div class="lbl" style="margin-top:4px">🤖 Gemini（${esc(D.gemini.time)} の${D.gemini.side === "BUY" ? "買い" : "売り"}サイン）: <b style="color:var(--ink)">${D.gemini.decision === "skip" ? "見送り" : "OK"}</b> ${esc(D.gemini.reason)}</div>`;
 
 const tr = D.trades || [];

@@ -602,6 +602,10 @@ class Bot:
         if getattr(self, "storm", False):
             log(f"{self.cfg['symbol']} 嵐モード中のため新規注文を見送り")
             return
+        rr = getattr(self, "recent", None) or {}
+        if (side == "BUY" and rr.get("no_long")) or (side == "SELL" and rr.get("no_short")):
+            log(f"{self.cfg['symbol']} 直近の先物の偏りにより見送り: {' / '.join(rr.get('why', []))}")
+            return
         rg = self.cfg.get("market_regime") or {}
         if rg.get("expires_ms", 0) > time.time() * 1000:
             if (side == "BUY" and rg.get("no_long")) or (side == "SELL" and rg.get("no_short")):
@@ -855,6 +859,34 @@ def run_once(cfg, client):
     for bot in bots:
         bot.storm = storm_until > now_ms
 
+    # 直近の先物の偏り（Hyperliquid の公開データ）を、ボットが動くたびに確認
+    try:
+        from market_context import live_derivs, recent_rules
+        live = live_derivs([b.cfg["symbol"] for b in bots])
+        hist_all = state.setdefault("derivs_hist", {})
+        prev_why = state.setdefault("recent_why", {})
+        for bot in bots:
+            sym = bot.cfg["symbol"]
+            if sym not in live:
+                continue
+            h = hist_all.setdefault(sym, [])
+            d = live[sym]
+            h.append([now_ms, d["oi"], d["mark"], d["funding_h"]])
+            hist_all[sym] = h[-24:]
+            rr = recent_rules(now_ms, hist_all[sym])
+            bot.recent = rr
+            if rr.get("storm"):
+                bot.storm = True
+            msg = " / ".join(rr.get("why", []))
+            if msg and msg != prev_why.get(sym):
+                notify(cfg, f"🌡 {sym.replace('_JPY', '')} 直近の先物: {msg}")
+            prev_why[sym] = msg
+        for sym in list(hist_all):
+            if sym not in {b.cfg["symbol"] for b in bots}:
+                del hist_all[sym]
+    except Exception as ex:
+        log(f"直近の先物データを取得できませんでした（続行）: {ex!r}")
+
     if not cfg["dry_run"]:
         for bot in bots:
             prev = bot.position
@@ -945,6 +977,7 @@ def write_market(cfg, bots, state, margin):
         out_bots.append({
             "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
             "price": bot.last_price, "position": bot.position, "pending": bot.pending, "gemini": bot.last_gemini,
+            "recent": getattr(bot, "recent", None),
             "candles": conv(bot.last_candles[-96:]), "candles_15m": conv(c15),
             "config": {k: bot.cfg.get(k) for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
                                                    "allow_short", "trail_pct", "entry_order", "limit_wait_runs", "daily_max_loss_jpy", "virtual_capital_jpy",

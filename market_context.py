@@ -155,3 +155,55 @@ def decide_regime(ctx):
             "storm_until_ms": int(until.timestamp() * 1000) if storm_hours else 0,
             "reasons": why or ["目立った偏りなし（通常どおり）"],
             "expires_ms": int((datetime.now(JST) + timedelta(hours=26)).timestamp() * 1000)}
+
+
+# ----------------------------------------------------------------------------
+# 直近の先物の偏り（ボットが動くたびに見る）: Hyperliquid の公開データ（無料・キー不要）
+#   funding: 1時間ごとの資金調達率 / openInterest: 今の建玉
+# ----------------------------------------------------------------------------
+HL_URL = "https://api.hyperliquid.xyz/info"
+FUND_H_EXTREME = 0.00005     # 1時間あたり0.005%（通常の約4倍）を超えたら偏りが強い
+OI_JUMP_PCT = 8.0            # 数時間で建玉がこれ以上増えて
+PRICE_MOVE_PCT = 2.0         # 価格もこれ以上動いていたら、その銘柄はしばらく嵐
+
+
+def live_derivs(symbols):
+    body = json.dumps({"type": "metaAndAssetCtxs"}).encode()
+    req = urllib.request.Request(HL_URL, data=body, headers={"Content-Type": "application/json", "User-Agent": "gmo-bot"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        meta, ctxs = json.loads(r.read().decode())
+    names = [u["name"] for u in meta["universe"]]
+    out = {}
+    for s in symbols:
+        base = s.replace("_JPY", "")
+        if base in names:
+            c = ctxs[names.index(base)]
+            out[s] = {"funding_h": float(c.get("funding") or 0), "oi": float(c.get("openInterest") or 0),
+                      "mark": float(c.get("markPx") or 0)}
+    return out
+
+
+def recent_rules(now, hist):
+    """hist: [[ms, oi, mark, funding_h], ...]（古い順）。直近のルールを返す"""
+    if not hist:
+        return {}
+    ms, oi, mark, f = hist[-1]
+    rule, why = {}, []
+    if f >= FUND_H_EXTREME:
+        rule["no_long"] = True
+        why.append(f"資金調達率が高い（{f * 100:.4f}%/時）→ 新規の買いを控える")
+    elif f <= -FUND_H_EXTREME:
+        rule["no_short"] = True
+        why.append(f"資金調達率がマイナスに偏り（{f * 100:.4f}%/時）→ 新規の売りを控える")
+    old = [h for h in hist if now - h[0] >= 3 * 3_600_000]
+    ref = old[-1] if old else (hist[0] if now - hist[0][0] >= 3_600_000 else None)
+    if ref and ref[1] and ref[2]:
+        oi_chg = (oi / ref[1] - 1) * 100
+        px_chg = (mark / ref[2] - 1) * 100
+        rule["oi_chg"], rule["px_chg"] = round(oi_chg, 1), round(px_chg, 1)
+        if oi_chg >= OI_JUMP_PCT and abs(px_chg) >= PRICE_MOVE_PCT:
+            rule["storm"] = True
+            why.append(f"建玉が数時間で{oi_chg:+.1f}%・価格{px_chg:+.1f}% → レバレッジが急に膨らんでいるので一時停止")
+    rule["funding_h"] = f
+    rule["why"] = why
+    return rule
