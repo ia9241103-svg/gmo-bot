@@ -445,7 +445,10 @@ def gemini_call(prompt, timeout=60):
     if res is None:
         raise last
     text = "".join(pt.get("text", "") for pt in res["candidates"][0]["content"]["parts"])
-    return json.loads(text[text.find("{"): text.rfind("}") + 1])
+    # 返事の後ろに余計な文字が付いていても、最初のJSONだけを読む
+    text = text.replace("```json", "").replace("```", "")
+    obj, _ = json.JSONDecoder().raw_decode(text[text.find("{"):])
+    return obj
 
 
 def gemini_trade_opinion(cfg, side, closed, price):
