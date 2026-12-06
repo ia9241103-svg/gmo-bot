@@ -11,5 +11,5 @@
   "poll_seconds": 15,
   "dry_run": true,
   "log_csv": "trades.csv",
-  "ntfy_topic": "gmo-bot-a307e5b0e087"
+  "ntfy_topic": ""
 }
