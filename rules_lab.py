@@ -9,6 +9,7 @@
 採用: 学習期間と検証期間の「両方で」今のルールより良かった案だけ、銘柄ごとに採用
 """
 
+import itertools
 import json
 import os
 from datetime import datetime
@@ -94,9 +95,19 @@ def main():
             tried.append(r)
         return results
 
-    if not os.environ.get("GEMINI_API_KEY"):
-        print("GEMINI_API_KEY がないので中止")
-        return
+    def exhaustive(note):
+        """Hydrogenの代わりに、改良部品の全組み合わせを検証する"""
+        props = [{"symbol": e["symbol"], "filters": dict(zip(MENU, combo)), "reason": "総当たり"}
+                 for e in pf for combo in itertools.product(*MENU.values())]
+        res = []
+        for pr in props:
+            res += run_round([pr], 0)
+        good = sum(r["better_both"] for r in res)
+        log.append({"speaker": "検証", "round": 0, "text": f"{note}全{len(res)}通りの組み合わせを検証。両方の期間で今より良かったのは{good}通り",
+                    "items": sorted([{"symbol": r["symbol"], "filters": r["filters"], "train": r["train"]["pnl"], "test": r["test"]["pnl"],
+                                      "trades": r["test"]["trades"], "better_both": r["better_both"]} for r in res if r["better_both"]],
+                                    key=lambda x: -x["test"])[:8]})
+
 
     intro = {
         "strategy": "移動平均クロス（短期線が長期線を上抜けで買い・下抜けで売り）。損切り・利確・トレーリングは銘柄ごとの設定のまま。",
@@ -105,29 +116,31 @@ def main():
         "menu": MENU, "menu_explained": MENU_TEXT,
     }
     # --- 1回目
-    r1 = ask("あなたは暗号資産の自動売買ボットのルール改良を担当する分析者です。以下が今のルールと、銘柄ごとの過去90日の成績（train=前60日、test=直近30日）です。"
+    r1 = {"_failed": True} if not os.environ.get("GEMINI_API_KEY") else ask("あなたは暗号資産の自動売買ボットのルール改良を担当する分析者です。以下が今のルールと、銘柄ごとの過去90日の成績（train=前60日、test=直近30日）です。"
              "menu の部品を組み合わせて、成績（特に test の損益と最大ドローダウン）を良くしそうな改良案を最大6つ出してください。"
              "過去への合わせすぎを避け、理由を一言そえてください。\n"
              "出力はJSONのみ: {\"thoughts\": \"日本語200字以内の考え\", \"proposals\": [{\"symbol\": \"BTC_JPY\", \"filters\": {\"trend_ma\": 200, \"rsi_max\": 0, \"atr_min\": 0, \"confirm\": 0}, \"reason\": \"...\"}]}\n\n"
              + json.dumps(intro, ensure_ascii=False))
-    if r1.get("_failed"):
-        print("Hydrogenが混雑していて会議を始められませんでした。来週もう一度行います")
-        notify(cfg, "🧪 ルール改良会議: Hydrogenが混雑していて今回はできませんでした（ルールは変えていません）")
-        return
-    log.append({"speaker": "Hydrogen", "round": 1, "text": r1.get("thoughts", "")})
-    res1 = run_round(r1.get("proposals"), 1)
-    log.append({"speaker": "検証", "round": 1, "text": f"{len(res1)}案を検証。両方の期間で今より良かったのは{sum(r['better_both'] for r in res1)}案",
+    ai_ok = not r1.get("_failed")
+    if ai_ok:
+        log.append({"speaker": "Hydrogen", "round": 1, "text": r1.get("thoughts", "")})
+    res1 = run_round(r1.get("proposals"), 1) if ai_ok else []
+    if ai_ok: log.append({"speaker": "検証", "round": 1, "text": f"{len(res1)}案を検証。両方の期間で今より良かったのは{sum(r['better_both'] for r in res1)}案",
                 "items": [{"symbol": r["symbol"], "filters": r["filters"], "train": r["train"]["pnl"], "test": r["test"]["pnl"],
                            "trades": r["test"]["trades"], "better_both": r["better_both"]} for r in res1]})
     # --- 2回目
-    r2 = ask("さきほどの案を過去データで検証した結果です（better_both=学習・検証の両方で今より良い）。結果を踏まえて、良かった方向を伸ばし、"
+    r2 = {"_failed": True} if not ai_ok else ask("さきほどの案を過去データで検証した結果です（better_both=学習・検証の両方で今より良い）。結果を踏まえて、良かった方向を伸ばし、"
              "ダメだった方向はやめて、練り直した案を最大6つ出してください。出力形式は前回と同じJSONのみ。\n\n"
              + json.dumps({"baseline": base, "results": log[-1]["items"], "menu": MENU}, ensure_ascii=False))
-    log.append({"speaker": "Hydrogen", "round": 2, "text": r2.get("thoughts", "") if not r2.get("_failed") else "（混雑で返事がありませんでした。1回目の結果だけで判断します）"})
-    res2 = run_round(r2.get("proposals"), 2)
-    log.append({"speaker": "検証", "round": 2, "text": f"{len(res2)}案を検証。両方の期間で今より良かったのは{sum(r['better_both'] for r in res2)}案",
+    if ai_ok:
+        log.append({"speaker": "Hydrogen", "round": 2, "text": r2.get("thoughts", "") if not r2.get("_failed") else "（混雑で返事がありませんでした）"})
+    res2 = run_round(r2.get("proposals"), 2) if not r2.get("_failed") else []
+    if res2: log.append({"speaker": "検証", "round": 2, "text": f"{len(res2)}案を検証。両方の期間で今より良かったのは{sum(r['better_both'] for r in res2)}案",
                 "items": [{"symbol": r["symbol"], "filters": r["filters"], "train": r["train"]["pnl"], "test": r["test"]["pnl"],
                            "trades": r["test"]["trades"], "better_both": r["better_both"]} for r in res2]})
+
+    if r2.get("_failed"):   # Hydrogenが混雑していたら、プログラムが全組み合わせを検証する
+        exhaustive("Hydrogenが混雑していたため、代わりに" if ai_ok else "Hydrogenが混雑していて会議ができなかったため、代わりに")
 
     # --- 採用: 銘柄ごとに、両方の期間で良く、検証で一番良いもの（差が小さければ見送り）
     adopted = {}
@@ -142,12 +155,13 @@ def main():
             adopted[sym] = best
 
     # --- 3回目: 結論
-    r3 = ask("2回の検証が終わりました。最終的に採用されたもの（adopted）と、全体の結果を見て、"
+    r3 = {"_failed": True} if r2.get("_failed") else ask("2回の検証が終わりました。最終的に採用されたもの（adopted）と、全体の結果を見て、"
              "このボットのルールについての結論と今後の注意点を日本語300字以内でまとめてください。出力はJSONのみ: {\"conclusion\": \"...\"}\n\n"
              + json.dumps({"baseline": {k: {"train": v["train"]["pnl"], "test": v["test"]["pnl"]} for k, v in base.items()},
                            "adopted": {k: {"filters": v["filters"], "train": v["train"]["pnl"], "test": v["test"]["pnl"]} for k, v in adopted.items()},
                            "all_results": [x for l in log if l["speaker"] == "検証" for x in l["items"]]}, ensure_ascii=False))
-    log.append({"speaker": "Hydrogen", "round": 3, "text": r3.get("conclusion", "") if not r3.get("_failed") else "（混雑で返事がありませんでした）"})
+    if not r3.get("_failed"):
+        log.append({"speaker": "Hydrogen", "round": 3, "text": r3.get("conclusion", "")})
 
     report_only = os.environ.get("OPT_REPORT_ONLY") == "1"
     if adopted and not report_only:
@@ -178,9 +192,10 @@ def main():
     with open(os.path.join(HERE, "rules_discussion.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
 
-    msg = "🧪 Hydrogenとのルール改良会議\n"
+    msg = "🧪 Hydrogenとのルール改良会議\n" if not r2.get("_failed") else "🧪 ルール改良（Hydrogen混雑のため総当たり検証）\n"
     msg += ("採用: " + " / ".join(f"{k.replace('_JPY', '')}: {v['label']}" for k, v in out["adopted"].items())) if adopted else "今のルールより確実に良い案はなかったので、ルールは変えません"
-    msg += "\n\n🤖 " + (r3.get("conclusion", "") or "")[:200]
+    if not r3.get("_failed"):
+        msg += "\n\n🤖 " + (r3.get("conclusion", "") or "")[:200]
     print(msg)
     notify(cfg, msg)
 
