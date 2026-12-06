@@ -85,14 +85,34 @@ def notify(cfg, msg):
         print(f"通知の送信に失敗: {e}", flush=True)
 
 
+TRADE_HEADER = ["time_jst", "mode", "symbol", "action", "side", "size", "price", "pnl_jpy", "reason"]
+
+
+def migrate_trades(cfg, default_symbol="BTC_JPY"):
+    """古い記録（銘柄の列なし）に銘柄の列を足す"""
+    path = os.path.join(HERE, cfg["log_csv"])
+    if not os.path.exists(path):
+        return
+    rows = list(csv.reader(open(path, encoding="utf-8")))
+    if rows and "symbol" not in rows[0]:
+        out = [TRADE_HEADER] + [r[:2] + [default_symbol] + r[2:] for r in rows[1:]]
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerows(out)
+
+
 def write_trade(cfg, row):
     path = os.path.join(HERE, cfg["log_csv"])
     new = not os.path.exists(path)
     with open(path, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["time_jst", "mode", "action", "side", "size", "price", "pnl_jpy", "reason"])
-        w.writerow(row)
+            w.writerow(TRADE_HEADER)
+        w.writerow(row[:2] + [cfg["symbol"]] + row[2:])
+
+
+def px(v):
+    a = abs(v)
+    return f"{v:,.0f}" if a >= 1000 else f"{v:,.2f}" if a >= 100 else f"{v:,.3f}" if a >= 1 else f"{v:,.5f}"
 
 
 # ----------------------------------------------------------------------------
@@ -290,6 +310,7 @@ class Bot:
         self.total_pnl = 0.0
         self.last_candles = []
         self.last_check_ms = None
+        self.day_total = lambda: self.day_pnl   # 複数銘柄の時は合計に差し替える
 
     # --- 建玉の把握 ---
     def sync_position(self):
@@ -343,14 +364,14 @@ class Bot:
         self.day_pnl += pnl
         self.total_pnl += pnl
         log(f"取引所の逆指値で決済されました @ 約{sl:,.0f} 損益(概算) {pnl:+,.0f}円")
-        notify(self.cfg, f"[LIVE] 損切り（取引所の逆指値）@ 約{sl:,.0f}円 損益 {pnl:+,.0f}円")
+        notify(self.cfg, f"[LIVE] {self.cfg['symbol'].replace('_JPY', '')} 損切り（取引所の逆指値）@ 約{px(sl)}円 損益 {pnl:+,.0f}円")
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", prev["side"], prev["size"],
                                round(sl), round(pnl), "損切り(取引所)"])
 
     # --- 売買 ---
     def open(self, side, price, reason):
-        if self.day_pnl <= -self.cfg["daily_max_loss_jpy"]:
-            log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_pnl:,.0f}円）")
+        if self.day_total() <= -self.cfg["daily_max_loss_jpy"]:
+            log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_total():,.0f}円）")
             return
         size = self.order_size(price)
         if not self.cfg["dry_run"]:
@@ -362,8 +383,9 @@ class Bot:
         else:
             self.position = {"side": side, "size": size, "price": price}
         self.last_check_ms = int(time.time() * 1000)
-        log(f"新規 {side} {size} @ {price:,.0f}（{reason}）")
-        notify(self.cfg, f"[{self.mode}] 新規 {side} {size} @ {price:,.0f}円（{reason}）")
+        sym = self.cfg["symbol"].replace("_JPY", "")
+        log(f"{sym} 新規 {side} {size} @ {px(price)}（{reason}）")
+        notify(self.cfg, f"[{self.mode}] {sym} 新規{'買い' if side == 'BUY' else '売り'} {size} @ {px(price)}円（{reason}）")
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "OPEN", side, size, price, "", reason])
 
     def close(self, price, reason):
@@ -378,8 +400,9 @@ class Bot:
         pnl = pnl_jpy(p["side"], p["price"], price, p["size"])
         self.day_pnl += pnl
         self.total_pnl += pnl
-        log(f"決済 {p['side']} {p['size']} @ {price:,.0f} 損益(概算) {pnl:+,.0f}円（{reason}）")
-        notify(self.cfg, f"[{self.mode}] 決済 {p['side']} @ {price:,.0f}円 損益 {pnl:+,.0f}円（{reason}）\n本日 {self.day_pnl:+,.0f}円")
+        sym = self.cfg["symbol"].replace("_JPY", "")
+        log(f"{sym} 決済 {p['side']} {p['size']} @ {px(price)} 損益(概算) {pnl:+,.0f}円（{reason}）")
+        notify(self.cfg, f"[{self.mode}] {sym} 決済 @ {px(price)}円 損益 {pnl:+,.0f}円（{reason}）\n本日合計 {self.day_total():+,.0f}円")
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", p["side"], p["size"],
                                price, round(pnl), reason])
         self.position = None
@@ -476,88 +499,132 @@ class Bot:
 # 1回だけ実行（GitHub Actions など、定期的に起動される環境用）
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
+STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short")
+
+
+def portfolio(cfg):
+    """同時に動かす銘柄と、それぞれの設定の一覧"""
+    pf = cfg.get("portfolio") or [{k: cfg[k] for k in STRAT_KEYS}]
+    return [{**cfg, **p} for p in pf]
+
+
 def run_once(cfg, client):
+    """複数銘柄をそれぞれ1回ずつ動かす。状態は state.json に銘柄ごとに保存"""
+    migrate_trades(cfg)
     path = os.path.join(HERE, "state.json")
-    state = {}
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            state = json.load(f)
+    state = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+    if "bots" not in state:  # 古い形式（1銘柄）からの引き継ぎ
+        old = {k: state.get(k) for k in ("position", "last_candle_time", "last_check_ms", "last_price")}
+        state = {"bots": {state.get("symbol", "BTC_JPY"): old} if state else {},
+                 "day": state.get("day"), "day_pnl": state.get("day_pnl", 0.0),
+                 "total_pnl": state.get("total_pnl", 0.0), "equity_history": state.get("equity_history", [])}
+    today = str(datetime.now(JST).date())
+    if state.get("day") != today:
+        state["day"], state["day_pnl"] = today, 0.0
 
-    bot = Bot(cfg, client)
-    bot.position = state.get("position")
-    bot.last_candle_time = state.get("last_candle_time")
-    bot.total_pnl = state.get("total_pnl", 0.0)
-    bot.last_check_ms = state.get("last_check_ms")
-    if state.get("day") == str(bot.day):
-        bot.day_pnl = state.get("day_pnl", 0.0)
+    entries = portfolio(cfg)
+    active = {e["symbol"] for e in entries}
+    # 設定から外れた銘柄でも、ポジションが残っていれば決済まで面倒を見る
+    for sym, b in state["bots"].items():
+        if sym not in active and b.get("position"):
+            prev = next((x for x in state.get("last_entries", []) if x["symbol"] == sym), None)
+            entries.append({**cfg, **(prev or {}), "symbol": sym, "closing_only": True})
+
+    bots, errors = [], []
+    for e in entries:
+        st = state["bots"].get(e["symbol"], {})
+        bot = Bot(e, client)
+        bot.position = st.get("position")
+        bot.last_candle_time = st.get("last_candle_time")
+        bot.last_check_ms = st.get("last_check_ms")
+        bot.last_price = st.get("last_price")
+        bot.day_pnl = 0.0
+        bot.total_pnl = 0.0
+        bots.append(bot)
+    base_day, base_total = state["day_pnl"], state["total_pnl"]
+    for bot in bots:
+        bot.day_total = lambda: base_day + sum(b.day_pnl for b in bots)
+
     if not cfg["dry_run"]:
-        prev = bot.position
-        bot.sync_position()  # 本番は取引所の建玉を正とする
-        if prev and not bot.position:
-            bot.record_external_close(prev)
+        for bot in bots:
+            prev = bot.position
+            bot.sync_position()
+            if prev and not bot.position:
+                bot.record_external_close(prev)
 
-    log(f"定期実行: {cfg['symbol']} モード={bot.mode}")
-    error = None
-    try:
-        bot.step()
-    except Exception as e:
-        error = str(e)
-        log(f"エラー: {e!r}")
-        if state.get("errors", 0) in (0, 5):  # 通知が連発しないように
-            notify(cfg, f"⚠ エラー: {e}")
-        state["errors"] = state.get("errors", 0) + 1
-    else:
-        state["errors"] = 0
+    log(f"定期実行: {', '.join(b.cfg['symbol'] for b in bots)} モード={'DRY' if cfg['dry_run'] else 'LIVE'}")
+    for bot in bots:
+        if bot.cfg.get("closing_only") and not bot.position:
+            continue
+        if bot.cfg.get("closing_only"):
+            bot.cfg = {**bot.cfg, "allow_short": False}
+            real_open = bot.open
+            bot.open = lambda *a, **k: None  # 外れた銘柄は新規に入らない
+        try:
+            bot.step()
+        except Exception as ex:
+            errors.append(f"{bot.cfg['symbol']}: {ex}")
+            log(f"{bot.cfg['symbol']} エラー: {ex!r}")
+
+    state["day_pnl"] = base_day + sum(b.day_pnl for b in bots)
+    state["total_pnl"] = base_total + sum(b.total_pnl for b in bots)
+    for bot in bots:
+        state["bots"][bot.cfg["symbol"]] = {"position": bot.position, "last_candle_time": bot.last_candle_time,
+                                            "last_check_ms": bot.last_check_ms, "last_price": bot.last_price}
+    for sym in list(state["bots"]):
+        if sym not in active and not state["bots"][sym].get("position"):
+            del state["bots"][sym]
+    state["last_entries"] = [{k: e[k] for k in STRAT_KEYS} for e in entries if not e.get("closing_only")]
 
     margin = None
     if not cfg["dry_run"]:
         try:
             margin = client.margin()
-        except Exception as e:
-            log(f"証拠金の取得に失敗: {e!r}")
-
-    eq = equity(cfg, bot, margin)
+        except Exception as ex:
+            log(f"証拠金の取得に失敗: {ex!r}")
+    upnl = sum(unrealized(b.position, b.last_price) for b in bots)
+    eq = float(margin.get("actualProfitLoss", 0)) if margin else cfg["virtual_capital_jpy"] + state["total_pnl"] + upnl
     hist = state.get("equity_history", [])
-    if eq is not None:
-        hist.append([datetime.now(JST).strftime("%m/%d %H:%M"), round(eq)])
-        hist = hist[-200:]
+    hist.append([datetime.now(JST).strftime("%m/%d %H:%M"), round(eq)])
+    state["equity_history"] = hist[-300:]
+    state["errors"] = state.get("errors", 0) + 1 if errors else 0
+    state["last_error"] = " / ".join(errors) or None
+    if errors and state["errors"] in (1, 5):
+        notify(cfg, "⚠ エラー: " + state["last_error"])
 
-    state.update({"position": bot.position, "last_candle_time": bot.last_candle_time,
-                  "day": str(bot.day), "day_pnl": bot.day_pnl, "total_pnl": bot.total_pnl,
-                  "last_check_ms": bot.last_check_ms,
-                  "last_price": bot.last_price or state.get("last_price"),
-                  "equity_history": hist, "last_error": error})
     with open(path, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    write_dashboard(cfg, state, margin)
-    write_market(cfg, bot, state, margin)
-    if state["errors"]:
+    write_market(cfg, bots, state, margin)
+    write_dashboard(cfg, bots, state, margin)
+    if errors and len(errors) == len(bots):
         sys.exit(1)
 
 
-def write_market(cfg, bot, state, margin):
-    """画面（ダッシュボード）用のデータを data.json に保存"""
-    c = bot.last_candles[-96:]
-    c15 = []
-    try:  # 画面表示用の15分足（売買の判断には使わない）
-        c15 = bot.client.klines(cfg["symbol"], "15min", days=1)[-192:]
-    except Exception as e:
-        log(f"15分足の取得に失敗: {e!r}")
+def write_market(cfg, bots, state, margin):
+    """サイト用のデータを data.json に保存（銘柄ごと＋合計）"""
+    out_bots = []
+    for bot in bots:
+        c15 = []
+        try:
+            c15 = bot.client.klines(bot.cfg["symbol"], "15min", days=1)[-192:]
+        except Exception as ex:
+            log(f"15分足の取得に失敗: {ex!r}")
+        conv = lambda ks: [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]), float(k["close"])] for k in ks]
+        out_bots.append({
+            "symbol": bot.cfg["symbol"], "interval": bot.cfg["interval"], "closing_only": bool(bot.cfg.get("closing_only")),
+            "price": bot.last_price, "position": bot.position,
+            "candles": conv(bot.last_candles[-96:]), "candles_15m": conv(c15),
+            "config": {k: bot.cfg[k] for k in ("fast_period", "slow_period", "stop_loss_pct", "take_profit_pct",
+                                               "allow_short", "daily_max_loss_jpy", "virtual_capital_jpy",
+                                               "notional_jpy", "size")},
+        })
     out = {
         "updated": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
-        "symbol": cfg["symbol"], "interval": cfg["interval"], "mode": bot.mode,
-        "price": state.get("last_price"),
-        "candles": [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]),
-                     float(k["close"])] for k in c],
-        "candles_15m": [[int(k["openTime"]), float(k["open"]), float(k["high"]), float(k["low"]),
-                         float(k["close"])] for k in c15],
-        "position": state.get("position"),
-        "day_pnl": state.get("day_pnl", 0), "total_pnl": state.get("total_pnl", 0),
-        "equity": state.get("equity_history", []),
-        "margin": margin, "error": state.get("last_error"),
-        "config": {k: cfg[k] for k in ("size", "fast_period", "slow_period", "stop_loss_pct",
-                                        "take_profit_pct", "daily_max_loss_jpy", "allow_short",
-                                        "virtual_capital_jpy")},
+        "mode": "DRY" if cfg["dry_run"] else "LIVE",
+        "day_pnl": state["day_pnl"], "total_pnl": state["total_pnl"],
+        "equity": state.get("equity_history", []), "margin": margin, "error": state.get("last_error"),
+        "virtual_capital_jpy": cfg["virtual_capital_jpy"], "daily_max_loss_jpy": cfg["daily_max_loss_jpy"],
+        "bots": out_bots,
     }
     with open(os.path.join(HERE, "data.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
@@ -569,124 +636,22 @@ def unrealized(pos, price):
     return pnl_jpy(pos["side"], pos["price"], price, pos["size"])
 
 
-def equity(cfg, bot, margin):
-    if margin:
-        return float(margin.get("actualProfitLoss", 0))  # 時価評価総額
-    if bot.last_price is None:
-        return None
-    return cfg["virtual_capital_jpy"] + bot.total_pnl + unrealized(bot.position, bot.last_price)
-
-
 def yen(v, sign=False):
     return f"{v:+,.0f}円" if sign else f"{v:,.0f}円"
 
 
-def mark(v):
-    return "🟢" if v > 0 else ("🔴" if v < 0 else "⚪")
-
-
-def write_dashboard(cfg, state, margin):
-    """リポジトリのトップに表示される README.md をダッシュボードとして書き出す"""
+def write_dashboard(cfg, bots, state, margin):
+    """リポジトリのトップ（README.md）に簡単な状況を書く。詳しくはサイトで"""
     live = not cfg["dry_run"]
-    price = state.get("last_price")
-    pos = state.get("position")
-    upnl = unrealized(pos, price)
-    hist = state.get("equity_history", [])
-    now = datetime.now(JST).strftime("%Y/%m/%d %H:%M")
-
-    L = []
-    L.append(f"# {'💰 本番取引中' if live else '🧪 仮想取引中'}　{cfg['symbol'].replace('_', '/')}")
-    L.append(f"更新: **{now}**（約5分ごとに自動更新）")
-    if state.get("last_error"):
-        L.append(f"\n> ⚠️ **エラー**: {state['last_error']}")
-    L.append("")
-
-    # 資金
-    if live and margin:
-        L.append(f"## 資金　{yen(float(margin.get('actualProfitLoss', 0)))}")
-        L.append("| | |\n|---|---|")
-        L.append(f"| 取引に使える額 | **{yen(float(margin.get('availableAmount', 0)))}** |")
-        L.append(f"| 使っている証拠金 | {yen(float(margin.get('margin', 0)))} |")
-        L.append(f"| 含み損益 | {mark(float(margin.get('profitLoss', 0)))} {yen(float(margin.get('profitLoss', 0)), True)} |")
-        mr = margin.get("marginRatio")
-        if mr:
-            L.append(f"| 証拠金維持率 | {float(mr):,.0f}% |")
-    else:
-        cap = cfg["virtual_capital_jpy"]
-        eq = cap + state.get("total_pnl", 0) + upnl
-        L.append(f"## 資金　{yen(eq)}")
-        L.append(f"元手 {yen(cap)} から {mark(eq - cap)} **{yen(eq - cap, True)}**（{(eq - cap) / cap * 100:+.2f}%）")
-    L.append("")
-
-    # 損益
-    trades = read_trades(cfg)
-    closes = [t for t in trades if t["action"] == "CLOSE" and t["pnl_jpy"] not in ("", None)]
-    pnls = [float(t["pnl_jpy"]) for t in closes]
-    wins = [x for x in pnls if x > 0]
-    L.append("## 損益")
-    L.append("| | |\n|---|---|")
-    L.append(f"| 今日 | {mark(state.get('day_pnl', 0))} **{yen(state.get('day_pnl', 0), True)}** |")
-    L.append(f"| 累計（確定分） | {mark(state.get('total_pnl', 0))} **{yen(state.get('total_pnl', 0), True)}** |")
-    L.append(f"| 取引回数 | {len(pnls)}回 |")
-    L.append(f"| 勝率 | {len(wins) / len(pnls) * 100:.0f}%（{len(wins)}勝{len(pnls) - len(wins)}敗） |" if pnls else "| 勝率 | まだ取引なし |")
-    L.append("")
-
-    # 建玉
-    L.append("## いまのポジション")
-    if pos:
-        side = "📈 買い" if pos["side"] == "BUY" else "📉 売り"
-        L.append("| | |\n|---|---|")
-        L.append(f"| 向き | **{side}** |")
-        L.append(f"| 数量 | {pos['size']} |")
-        L.append(f"| 建値 | {yen(pos['price'])} |")
-        if price:
-            L.append(f"| 現在値 | {yen(price)} |")
-            L.append(f"| 含み損益 | {mark(upnl)} **{yen(upnl, True)}** |")
-    else:
-        L.append(f"ポジションなし（現在値 {yen(price) if price else '-'}）")
-    L.append("")
-
-    # グラフ
-    if len(hist) >= 2:
-        pts = hist[-60:]
-        vals = [p[1] for p in pts]
-        lo, hi = min(vals), max(vals)
-        pad = max((hi - lo) * 0.1, 100)
-        L.append(f"## 資金の推移")
-        L.append(f"{pts[0][0]} 〜 {pts[-1][0]}")
-        L.append("```mermaid")
-        L.append("xychart-beta")
-        L.append(f"    y-axis \"円\" {int(lo - pad)} --> {int(hi + pad)}")
-        L.append("    line [" + ", ".join(str(v) for v in vals) + "]")
-        L.append("```")
-        L.append("")
-
-    # 履歴
-    L.append("## 最近の取引")
-    if trades:
-        L.append("| 日時 | 内容 | 価格 | 損益 |\n|---|---|---|---|")
-        for t in trades[-10:][::-1]:
-            when = t["time_jst"][5:16].replace("T", " ").replace("-", "/")
-            what = ("新規" if t["action"] == "OPEN" else "決済") + ("買い" if t["side"] == "BUY" else "売り")
-            if t["action"] == "CLOSE":
-                what += f"（{t['reason']}）"
-            pl = f"{mark(float(t['pnl_jpy']))} {yen(float(t['pnl_jpy']), True)}" if t["pnl_jpy"] else ""
-            L.append(f"| {when} | {what} | {yen(float(t['price']))} | {pl} |")
-    else:
-        L.append("まだ取引はありません。売買のサインが出るまで待っています。")
-    L.append("")
-
-    # 設定
-    L.append("<details><summary>⚙️ いまの設定</summary>\n")
-    itv = {"1min": "1分", "5min": "5分", "10min": "10分", "15min": "15分", "30min": "30分", "1hour": "1時間"}.get(cfg["interval"], cfg["interval"])
-    L.append(f"- 戦略: {itv}足の移動平均クロス（{cfg['fast_period']}本 / {cfg['slow_period']}本）")
-    L.append(f"- 1回の数量: {cfg['size']}")
-    L.append(f"- 損切り: -{cfg['stop_loss_pct']}% / 利確: +{cfg['take_profit_pct']}%")
-    L.append(f"- 1日の損失上限: {yen(cfg['daily_max_loss_jpy'])}")
-    L.append(f"- 売りから入る: {'する' if cfg['allow_short'] else 'しない'}")
-    L.append("\n</details>\n")
-    L.append("※損益は概算です（手数料・レバレッジ手数料は含みません）。使い方は [SETUP.md](SETUP.md)")
-
+    L = [f"# {'💰 本番取引中' if live else '🧪 仮想取引中'}",
+         f"更新: **{datetime.now(JST).strftime('%Y/%m/%d %H:%M')}**　📱 [トレーダー画面を開く](https://ia9241103-svg.github.io/gmo-bot/)", "",
+         f"- 今日の損益: **{yen(state['day_pnl'], True)}**", f"- 累計の損益（確定）: **{yen(state['total_pnl'], True)}**", "",
+         "| 銘柄 | ポジション | 建値 | 現在値 | 含み損益 |", "|---|---|---|---|---|"]
+    for b in bots:
+        p = b.position
+        L.append(f"| {b.cfg['symbol'].replace('_', '/')} | {('買い' if p['side'] == 'BUY' else '売り') + ' ' + str(p['size']) if p else 'なし'} | "
+                 f"{px(p['price']) if p else '-'} | {px(b.last_price) if b.last_price else '-'} | {yen(unrealized(p, b.last_price), True) if p else '-'} |")
+    L += ["", "使い方は [SETUP.md](SETUP.md)"]
     with open(os.path.join(HERE, "README.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
 

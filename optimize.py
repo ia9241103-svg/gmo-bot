@@ -18,14 +18,15 @@ import os
 import time
 from datetime import datetime, timedelta
 
-from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify
+from gmo_fx_bot import GmoClient, GmoApiError, JST, HERE, load_config, notify, portfolio, STRAT_KEYS
 
 DAYS = 90
 TEST_DAYS = 30
 LEV_FEE_PCT_PER_DAY = 0.04   # レバレッジ手数料（%/日）
 MIN_TRADES = 6               # 学習期間でこれ未満しか取引しない設定は信用しない
 MAX_SPREAD_PCT = 0.5         # これよりスプレッドが広い銘柄は候補から外す
-TOP_CHECK = 10               # 学習の上位いくつを検証期間で確かめるか
+TOP_CHECK = 3                # 銘柄ごとに、学習の上位いくつを検証期間で確かめるか
+MAX_COINS = int(os.environ.get("OPT_MAX_COINS", "3"))  # 同時に動かす銘柄の数
 DEFAULT_SYMBOLS = "BTC_JPY,ETH_JPY,XRP_JPY,SOL_JPY,DOGE_JPY,LTC_JPY,BCH_JPY,ADA_JPY,LINK_JPY,DOT_JPY,ATOM_JPY"
 
 PARAMS = {
@@ -157,20 +158,18 @@ def main():
     cfg = load_config()
     client = GmoClient()
     notional = cfg.get("notional_jpy") or cfg["size"] * 7_000_000
-    keys = ["symbol"] + list(PARAMS)
-    current = {k: cfg[k] for k in keys}
+    current_pf = [{k: e[k] for k in STRAT_KEYS} for e in portfolio(cfg)]
 
-    # 候補銘柄（取引所が扱っているレバレッジ銘柄だけ）
     wanted = os.environ.get("OPT_SYMBOLS") or ",".join(cfg.get("symbols", [])) or DEFAULT_SYMBOLS
     try:
         listed = {r["symbol"] for r in client.symbols()}
     except Exception:
         listed = set(wanted.split(","))
-    symbols = [s for s in wanted.split(",") if s in listed]
-    if current["symbol"] not in symbols:
-        symbols.insert(0, current["symbol"])
+    symbols = [x for x in wanted.split(",") if x in listed]
+    for e in current_pf:
+        if e["symbol"] not in symbols:
+            symbols.append(e["symbol"])
 
-    # スプレッドを測る（往復コスト = ask と bid の差）
     spreads = {}
     for sym in symbols:
         try:
@@ -179,10 +178,11 @@ def main():
             spreads[sym] = max(0.02, (ask - bid) / ((ask + bid) / 2) * 100)
         except Exception:
             spreads[sym] = 0.1
-    usable = [s for s in symbols if spreads[s] <= MAX_SPREAD_PCT or s == current["symbol"]]
-    print("スプレッド(%):", {s: round(v, 3) for s, v in spreads.items()}, flush=True)
+    cur_syms = {e["symbol"] for e in current_pf}
+    usable = [x for x in symbols if spreads[x] <= MAX_SPREAD_PCT or x in cur_syms]
+    print("スプレッド(%):", {k: round(v, 3) for k, v in spreads.items()}, flush=True)
 
-    intervals = sorted(set(PARAMS["interval"]) | {current["interval"]})
+    intervals = sorted(set(PARAMS["interval"]) | {e["interval"] for e in current_pf})
     data = {}
     for sym in usable:
         for itv in intervals:
@@ -191,84 +191,96 @@ def main():
                 data[(sym, itv)] = c
         print(f"{sym}: 取得完了", flush=True)
 
-    # ポジションを持っている間は銘柄を変えない
+    def test_of(p):
+        c = data.get((p["symbol"], p["interval"]))
+        if not c:
+            return None
+        k = split_index(c)
+        return simulate(c, p, notional, spreads[p["symbol"]], 0, k), simulate(c, p, notional, spreads[p["symbol"]], k)
+
+    # 銘柄ごとに、学習で上位の設定を検証期間で確かめ、一番良いものを選ぶ
+    per_symbol, tested = {}, 0
+    for sym in usable:
+        res = []
+        for combo in itertools.product(*PARAMS.values()):
+            p = {"symbol": sym, **dict(zip(PARAMS, combo))}
+            if (sym, p["interval"]) not in data or p["fast_period"] >= p["slow_period"] or p["take_profit_pct"] < p["stop_loss_pct"]:
+                continue
+            c = data[(sym, p["interval"])]
+            tr = simulate(c, p, notional, spreads[sym], 0, split_index(c))
+            tested += 1
+            if tr["trades"] >= MIN_TRADES:
+                res.append((score(tr), p, tr))
+        res.sort(key=lambda x: x[0], reverse=True)
+        cands = [(p, tr, test_of(p)[1]) for _, p, tr in res[:TOP_CHECK]]
+        if cands:
+            p, tr, te = max(cands, key=lambda x: score(x[2]))
+            per_symbol[sym] = {"params": p, "train": tr, "test": te}
+
     state = {}
     sp = os.path.join(HERE, "state.json")
     if os.path.exists(sp):
         state = json.load(open(sp, encoding="utf-8"))
-    holding = bool(state.get("position"))
-    cand_symbols = [current["symbol"]] if holding else usable
-
-    results = []
-    for sym in cand_symbols:
-        for combo in itertools.product(*PARAMS.values()):
-            p = dict(zip(PARAMS, combo))
-            p = {"symbol": sym, **p}
-            if (sym, p["interval"]) not in data:
-                continue
-            if p["fast_period"] >= p["slow_period"] or p["take_profit_pct"] < p["stop_loss_pct"]:
-                continue
-            c = data[(sym, p["interval"])]
-            tr = simulate(c, p, notional, spreads[sym], 0, split_index(c))
-            if tr["trades"] >= MIN_TRADES:
-                results.append((score(tr), p, tr))
-    results.sort(key=lambda x: x[0], reverse=True)
-
-    cur_c = data.get((current["symbol"], current["interval"]))
-    if cur_c:
-        ck = split_index(cur_c)
-        cur_train = simulate(cur_c, current, notional, spreads[current["symbol"]], 0, ck)
-        cur_test = simulate(cur_c, current, notional, spreads[current["symbol"]], ck)
-    else:
-        cur_train = cur_test = {"pnl": 0, "trades": 0, "win_rate": 0, "max_dd": 0}
-
-    top = []
-    for s_, p, tr in results[:TOP_CHECK]:
-        c = data[(p["symbol"], p["interval"])]
-        top.append((p, tr, simulate(c, p, notional, spreads[p["symbol"]], split_index(c))))
-    best = max(top, key=lambda x: score(x[2])) if top else None
-
-    # 銘柄ごとの一番良い成績（参考表示用）
-    per_symbol = {}
-    for s_, p, tr in results:
-        if p["symbol"] not in per_symbol:
-            c = data[(p["symbol"], p["interval"])]
-            per_symbol[p["symbol"]] = {"params": p, "train": tr,
-                                       "test": simulate(c, p, notional, spreads[p["symbol"]], split_index(c))}
+    holding = {k for k, v in state.get("bots", {}).items() if v.get("position")}
+    if "bots" not in state and state.get("position"):  # 古い形式（1銘柄）
+        holding = {cfg["symbol"]}
 
     live = analyze_live(cfg)
-    margin = max(notional * 0.014, abs(cur_test["pnl"]) * 0.15)   # 70万円分なら約1万円
-    if live["last7"]["trades"] >= 3 and live["last7"]["pnl"] > 0 and cur_test["pnl"] > 0:
-        margin *= 2
-    adopt = (os.environ.get("OPT_REPORT_ONLY") != "1" and bool(best) and best[0] != current
-             and best[2]["pnl"] > 0 and score(best[2]) > score(cur_test) + margin)
+    margin = max(notional * 0.014, 5000)
+    cur_eval = {}
+    for e in current_pf:
+        r = test_of(e)
+        cur_eval[e["symbol"]] = {"params": e, "train": r[0], "test": r[1]} if r else None
+
+    # 新しい組み合わせを作る
+    new_pf, notes = [], []
+    for e in current_pf:   # ポジションを持っている銘柄は、設定を変えずに続ける
+        if e["symbol"] in holding:
+            new_pf.append(e)
+            notes.append(f"{e['symbol']}: ポジション保有中のため設定を維持")
+    ranking = sorted(per_symbol.items(), key=lambda kv: score(kv[1]["test"]), reverse=True)
+    for sym, v in ranking:
+        if len(new_pf) >= MAX_COINS:
+            break
+        if any(e["symbol"] == sym for e in new_pf):
+            continue
+        cur = cur_eval.get(sym)
+        if cur and cur["test"]["pnl"] > 0 and score(v["test"]) <= score(cur["test"]) + margin:
+            new_pf.append(cur["params"])  # 今の設定で十分良い
+        elif v["test"]["pnl"] > 0 and v["test"]["trades"] >= 3:
+            new_pf.append(v["params"])
+    if not new_pf:
+        new_pf = current_pf
+        notes.append("検証でプラスの候補がないため、今の組み合わせを維持")
+
+    report_only = os.environ.get("OPT_REPORT_ONLY") == "1"
+    changed = (not report_only) and sorted(map(label, new_pf)) != sorted(map(label, current_pf))
 
     report = {
         "run_at": datetime.now(JST).strftime("%Y-%m-%d %H:%M"),
-        "days": DAYS, "test_days": TEST_DAYS, "notional_jpy": round(notional),
-        "spreads": {s: round(v, 3) for s, v in spreads.items()}, "holding": holding,
-        "lev_fee_pct_per_day": LEV_FEE_PCT_PER_DAY, "tested": len(results),
-        "current": {"params": current, "label": label(current), "train": cur_train, "test": cur_test},
-        "top": [{"params": p, "label": label(p), "train": tr, "test": te} for p, tr, te in top],
+        "days": DAYS, "test_days": TEST_DAYS, "notional_jpy": round(notional), "max_coins": MAX_COINS,
+        "spreads": {k: round(v, 3) for k, v in spreads.items()}, "holding": sorted(holding),
+        "tested": tested, "live": live, "margin": round(margin), "notes": notes,
+        "current": {"label": " / ".join(map(label, current_pf)), "portfolio": current_pf},
         "per_symbol": {k: {**v, "label": label(v["params"])} for k, v in per_symbol.items()},
-        "live": live, "margin": round(margin),
-        "adopted": adopt, "new_params": best[0] if adopt else None,
+        "adopted": changed, "new_portfolio": new_pf if changed else None,
+        "portfolio_labels": [label(p) for p in (new_pf if changed else current_pf)],
     }
     with open(os.path.join(HERE, "optimize_report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1)
 
-    print(f"\n試した設定: {len(results)}通り（{len(cand_symbols)}銘柄）")
-    print(f"今: {label(current)} 学習 {cur_train['pnl']:+,} / 検証 {cur_test['pnl']:+,}")
-    for p, tr, te in top:
-        print(f"候補: {label(p)} 学習 {tr['pnl']:+,} / 検証 {te['pnl']:+,}（{te['trades']}回 勝率{te['win_rate']}%）")
-    for k, v in per_symbol.items():
-        print(f"銘柄別ベスト {k}: 検証 {v['test']['pnl']:+,}")
+    print(f"\n試した設定: {tested}通り（{len(usable)}銘柄）")
+    for sym, v in ranking:
+        print(f"{label(v['params'])}: 学習 {v['train']['pnl']:+,} / 検証 {v['test']['pnl']:+,}（{v['test']['trades']}回 勝率{v['test']['win_rate']}%）")
+    for n in notes:
+        print(n)
 
     l7 = live["last7"]
-    if adopt:
+    if changed:
         path = os.path.join(HERE, "config.json")
         raw = json.load(open(path, encoding="utf-8"))
-        raw.update(best[0])
+        raw["portfolio"] = new_pf
+        raw.update(new_pf[0])  # 1銘柄目を既定値としても残す
         with open(path, "w", encoding="utf-8") as f:
             json.dump(raw, f, indent=2, ensure_ascii=False)
             f.write("\n")
@@ -278,13 +290,11 @@ def main():
             w = csv.writer(f)
             if new:
                 w.writerow(["date", "before", "after", "test_before", "test_after", "live7_pnl"])
-            w.writerow([report["run_at"], label(current), label(best[0]), cur_test["pnl"], best[2]["pnl"], l7["pnl"]])
-        msg = (f"🔧 自己改善: 設定を切り替えました\n{label(current)}\n→ {label(best[0])}\n"
-               f"直近{TEST_DAYS}日の検証 {cur_test['pnl']:+,}円 → {best[2]['pnl']:+,}円")
+            w.writerow([report["run_at"], " / ".join(map(label, current_pf)), " / ".join(map(label, new_pf)), "", "", l7["pnl"]])
+        msg = "🔧 自己改善: 銘柄と設定を見直しました\n" + "\n".join("・" + label(p) for p in new_pf)
     else:
-        msg = (f"🔍 毎日の分析: 今の設定を維持（{label(current)}）\n"
-               f"仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）\n"
-               f"過去データ検証 直近{TEST_DAYS}日 {cur_test['pnl']:+,}円")
+        msg = (f"🔍 毎日の分析: 今の組み合わせを維持\n" + "\n".join("・" + label(p) for p in current_pf) +
+               f"\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回, 勝率{l7['win_rate']}%）")
     print("\n" + msg)
     notify(cfg, msg)
 

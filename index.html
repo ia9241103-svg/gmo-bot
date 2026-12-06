@@ -35,6 +35,13 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,"Noto S
 <div class="wrap">
 
 <style>
+.coins{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scroll-snap-type:x mandatory}
+.coins button{flex:none;scroll-snap-align:start;min-height:44px;padding:6px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 14px "Space Grotesk","Noto Sans JP",sans-serif;cursor:pointer;text-align:left;line-height:1.3}
+.coins button small{display:block;font:500 12px Inter,"Noto Sans JP",sans-serif;color:var(--mute)}
+.coins button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+</style>
+<div class="coins" id="coins"></div>
+<style>
 .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
 .pair{font:600 15px "Space Grotesk",sans-serif;letter-spacing:.02em}
 .px{font-size:clamp(34px,8vw,48px);font-weight:600;line-height:1.05}
@@ -165,7 +172,7 @@ const tr = D.trades || [];
 const pnls = tr.filter(t => t.action === "CLOSE" && t.pnl_jpy !== "").map(t => Number(t.pnl_jpy));
 const wins = pnls.filter(x => x > 0).length;
 const cap = C.virtual_capital_jpy;
-const eqNow = live && D.margin ? Number(D.margin.actualProfitLoss) : cap + D.total_pnl + upnl;
+const eqNow = live && D.margin ? Number(D.margin.actualProfitLoss) : cap + D.total_pnl + (D.upnl_all ?? upnl);
 const k = [
   ["資金", yen(eqNow), live ? "時価評価総額" : `元手 ${yen(cap)} から <span class="${cls(eqNow - cap)}">${yen(eqNow - cap, 1)}</span>`],
   ["今日の損益", `<span class="${cls(D.day_pnl)}">${yen(D.day_pnl, 1)}</span>`, `上限 −${yen(C.daily_max_loss_jpy)}`],
@@ -246,7 +253,7 @@ if (!window._chartBound) { window._chartBound = true;
     const line = (arr, col) => { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath(); let st = false;
       arr.forEach((v, i) => { if (v == null) { st = false; return; } st ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v)); st = true; }); ctx.stroke(); };
     line(sv, COL.s); line(fl, COL.f);
-    (D.trades || []).forEach(t => { const m = Date.parse(t.time_jst); const i = cs.findIndex(c => m >= c[0] && m < c[0] + tfMs); if (i < 0) return;
+    (D.trades || []).filter(t => !t.symbol || t.symbol === D.symbol).forEach(t => { const m = Date.parse(t.time_jst); const i = cs.findIndex(c => m >= c[0] && m < c[0] + tfMs); if (i < 0) return;
       const buy = t.side === "BUY"; ctx.font = "bold 15px sans-serif"; ctx.textAlign = "center";
       if (t.action === "OPEN") { ctx.fillStyle = buy ? COL.up : COL.dn; ctx.fillText(buy ? "▲" : "▼", X(i), buy ? Y(cs[i][3]) + 12 : Y(cs[i][2]) - 12); }
       else { ctx.fillStyle = COL.ink; ctx.fillText("✕", X(i), Y(Number(t.price))); }
@@ -311,17 +318,17 @@ window._ro2 && window._ro2.disconnect(); window._ro2 = new ResizeObserver(drawEq
       <div class="rows">
         <div><span class="lbl">仮想取引 直近7日</span><span>${pn(l7.pnl)} <span class="lbl">${l7.trades}回・勝率${l7.win_rate}%</span></span></div>
         <div><span class="lbl">決済の内訳</span><span class="lbl">利確 ${l7.by_reason["利確"] || 0}・損切り ${l7.by_reason["損切り"] || 0}・逆サイン ${l7.by_reason["逆シグナル"] || 0}</span></div>
-        <div><span class="lbl">今の設定</span><span class="lbl">${esc((O.current && O.current.label) || "")}</span></div>
+        <div><span class="lbl">いま動かしている銘柄</span><span class="lbl" style="text-align:right">${(O.portfolio_labels || [(O.current && O.current.label) || ""]).map(esc).join("<br>")}</span></div>
         <div><span class="lbl">判定</span><b>${O.adopted ? "より良い設定に切り替えました" : "今の設定を維持"}</b></div>
       </div>
       <p class="lbl" style="margin:8px 0 0">損益の数字は、実際の仮想取引の結果だけを表示しています。設定の見直しでは、${O.tested}通りの設定を過去の値動きで比べています。</p>
       ${ch.length ? `<h2 style="margin-top:14px;font-size:14px">変更の履歴</h2>` + ch.map(c => `<div class="lbl" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="num">${esc(c.date)}</span><br>${esc(c.before)} → <b style="color:var(--ink)">${esc(c.after)}</b></div>`).join("") : ""}`;
   }
 }
-$("log").innerHTML = tr.length ? `<table><thead><tr><th>日時</th><th>内容</th><th class="r">価格</th><th class="r">損益</th></tr></thead><tbody>`
+$("log").innerHTML = tr.length ? `<table><thead><tr><th>日時</th><th>銘柄</th><th>内容</th><th class="r">価格</th><th class="r">損益</th></tr></thead><tbody>`
   + tr.slice(-20).reverse().map(t => { const p = t.pnl_jpy === "" ? null : Number(t.pnl_jpy);
     const what = (t.action === "OPEN" ? "新規" : "決済") + (t.side === "BUY" ? "買い" : "売り") + (t.action === "CLOSE" ? `（${esc(t.reason)}）` : "");
-    return `<tr><td class="num">${esc(t.time_jst.slice(5, 16).replace("T", " ").replace("-", "/"))}</td><td>${what}</td><td class="r num">${pxf(Number(t.price))}</td><td class="r num ${p == null ? "" : cls(p)}">${p == null ? "" : yen(p, 1)}</td></tr>`; }).join("")
+    return `<tr><td class="num">${esc(t.time_jst.slice(5, 16).replace("T", " ").replace("-", "/"))}</td><td>${esc((t.symbol || "BTC_JPY").replace("_JPY", ""))}</td><td>${what}</td><td class="r num">${pxf(Number(t.price))}</td><td class="r num ${p == null ? "" : cls(p)}">${p == null ? "" : yen(p, 1)}</td></tr>`; }).join("")
   + `</tbody></table>` : `<p class="lbl" style="margin:0">まだ取引はありません。売買サインが出ると、ここに記録されます。</p>`;
 
 }
@@ -329,6 +336,21 @@ $("log").innerHTML = tr.length ? `<table><thead><tr><th>日時</th><th>内容</t
 const pxf = window._pxf = v => { const a = Math.abs(v), d = a >= 1000 ? 0 : a >= 100 ? 2 : a >= 1 ? 3 : 5; return Number(v).toLocaleString("ja-JP", {minimumFractionDigits: d, maximumFractionDigits: d}); };
 const ago = s => { const t = new Date(s.replace(" ", "T") + ":00+09:00"); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "たった今" : m < 60 ? m + "分前" : Math.floor(m / 60) + "時間" + (m % 60) + "分前"; };
 const parseCSV = txt => { const L = txt.trim().split(/\r?\n/); if (L.length < 2) return []; const h = L[0].split(","); return L.slice(1).map(l => { const v = l.split(","); const o = {}; h.forEach((k, i) => o[k] = v[i] ?? ""); return o; }); };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function renderSel() {
+  const d = window._last; if (!d) return;
+  let D = d;
+  if (d.bots) {
+    const list = d.bots, sel = list.find(b => b.symbol === window._selSym) || list[0];
+    window._selSym = sel.symbol;
+    const un = b => b.position && b.price ? (b.position.side === "BUY" ? b.price - b.position.price : b.position.price - b.price) * b.position.size : 0;
+    D = { ...d, ...sel, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0) };
+    const el = document.getElementById("coins");
+    el.innerHTML = list.map(b => { const u = un(b); return `<button data-s="${esc(b.symbol)}" aria-pressed="${b.symbol === sel.symbol}">${esc(b.symbol.replace("_JPY", ""))}${b.closing_only ? " ・決済待ち" : ""}<small>${b.position ? `${b.position.side === "BUY" ? "買い" : "売り"} <span class="${u >= 0 ? "up" : "dn"}">${u >= 0 ? "+" : "−"}${Math.round(Math.abs(u)).toLocaleString("ja-JP")}円</span>` : "待機中"}</small></button>`; }).join("");
+  }
+  render(D);
+}
+document.getElementById("coins").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; window._selSym = b.dataset.s; if (window._chart) { window._chart.off = 0; window._chart.cross = null; } renderSel(); });
 async function load() {
   try {
     const q = "?t=" + Date.now();
@@ -337,7 +359,8 @@ async function load() {
     try { const r = await fetch("optimize_report.json" + q, {cache: "no-store"}); d.opt = r.ok ? await r.json() : null; } catch (e) { d.opt = null; }
     try { const r = await fetch("changes.csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
     document.getElementById("err").innerHTML = "";
-    try { render(d); } catch (e) { console.error(e); document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
+    window._last = d;
+    try { renderSel(); } catch (e) { console.error(e); document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
   } catch (e) { document.getElementById("err").innerHTML = '<div class="card" style="margin-bottom:12px">データを読み込めませんでした。少し待ってから開き直してください。</div>'; }
 }
 async function livePrice() {
