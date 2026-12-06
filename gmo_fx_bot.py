@@ -984,8 +984,9 @@ def run_once(cfg, client):
 
     # 嵐モード: どれかの銘柄（とBTC）が直近2時間で storm_move_pct% 以上動いたら、しばらく新規注文を止める
     now_ms = int(time.time() * 1000)
-    storm_until = state.get("storm_until", 0)
-    checks = {b.cfg["symbol"] for b in bots} | {"BTC_JPY"}
+    storm_on = cfg.get("storm_mode", True)   # false なら嵐モードを使わない（損切り・1日の損失上限は残る）
+    storm_until = state.get("storm_until", 0) if storm_on else 0
+    checks = ({b.cfg["symbol"] for b in bots} | {"BTC_JPY"}) if storm_on else set()
     for sym in checks:
         try:
             k = client.klines(sym, "15min", days=1)[-9:]
@@ -1001,7 +1002,7 @@ def run_once(cfg, client):
         except Exception as ex:
             log(f"嵐チェック失敗 {sym}: {ex!r}")
     rg = cfg.get("market_regime") or {}
-    if rg.get("expires_ms", 0) > now_ms and rg.get("storm_until_ms", 0) > storm_until:
+    if storm_on and rg.get("expires_ms", 0) > now_ms and rg.get("storm_until_ms", 0) > storm_until:
         storm_until = rg["storm_until_ms"]
     state["storm_until"] = storm_until
     for bot in bots:
@@ -1023,7 +1024,7 @@ def run_once(cfg, client):
             hist_all[sym] = h[-24:]
             rr = recent_rules(now_ms, hist_all[sym])
             bot.recent = rr
-            if rr.get("storm"):
+            if rr.get("storm") and storm_on:
                 bot.storm = True
             msg = " / ".join(rr.get("why", []))
             if msg and msg != prev_why.get(sym):
