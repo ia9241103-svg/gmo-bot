@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""
+GMOコイン 暗号資産FX（レバレッジ取引）自動売買ボット
+戦略: 移動平均クロス（短期SMAが長期SMAを上抜け→買い / 下抜け→売り）
+      + 損切り(%) / 利確(%) / 1日の損失上限
+
+使い方:
+  python3 gmo_fx_bot.py run        # ボットを起動（config.json の dry_run に従う）
+  python3 gmo_fx_bot.py backtest   # 過去データで戦略を検証（注文は出ない）
+  python3 gmo_fx_bot.py status     # 証拠金と建玉を表示（APIキーが必要）
+
+APIキーは環境変数で渡す:
+  export GMO_API_KEY=xxxx
+  export GMO_API_SECRET=yyyy
+
+※外部ライブラリ不要（Python 3.9以上の標準ライブラリのみ）
+"""
+
+import csv
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+PUBLIC_URL = "https://api.coin.z.com/public"
+PRIVATE_URL = "https://api.coin.z.com/private"
+JST = timezone(timedelta(hours=9))
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+DEFAULT_CONFIG = {
+    "symbol": "BTC_JPY",          # レバレッジ銘柄（BTC_JPY, ETH_JPY など）
+    "size": 0.01,                 # 1回の注文数量（BTC_JPYの最小は0.01）
+    "interval": "1hour",          # ローソク足: 1min,5min,10min,15min,30min,1hour
+    "fast_period": 9,             # 短期SMA
+    "slow_period": 26,            # 長期SMA
+    "allow_short": True,          # 売りから入るか
+    "stop_loss_pct": 2.0,         # 損切り（建値から何%逆行で決済）
+    "take_profit_pct": 4.0,       # 利確（建値から何%順行で決済）
+    "daily_max_loss_jpy": 10000,  # 1日の確定損失がこれを超えたら当日は新規注文停止
+    "poll_seconds": 60,           # 価格チェック間隔
+    "dry_run": True,              # True: 注文を出さず記録だけ（最初は必ずTrue）
+    "log_csv": "trades.csv",
+    "ntfy_topic": "",             # スマホ通知用（ntfyアプリで購読する名前）
+}
+
+
+# ----------------------------------------------------------------------------
+# 設定・ログ
+# ----------------------------------------------------------------------------
+def load_config(path=None):
+    path = path or os.path.join(HERE, "config.json")
+    cfg = dict(DEFAULT_CONFIG)
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    cfg["ntfy_topic"] = os.environ.get("NTFY_TOPIC") or cfg.get("ntfy_topic", "")
+    if cfg["fast_period"] >= cfg["slow_period"]:
+        raise ValueError("fast_period は slow_period より小さくしてください")
+    return cfg
+
+
+def log(msg):
+    print(f"[{datetime.now(JST):%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+
+
+def notify(cfg, msg):
+    """スマホ通知（ntfyアプリ: iPhone/Android対応）。topic未設定なら何もしない"""
+    topic = cfg.get("ntfy_topic", "")
+    if not topic:
+        return
+    try:
+        req = urllib.request.Request(f"https://ntfy.sh/{urllib.parse.quote(topic)}",
+                                     data=msg.encode("utf-8"), method="POST",
+                                     headers={"Title": "GMO FX Bot"})
+        urllib.request.urlopen(req, timeout=10).close()
+    except Exception as e:
+        print(f"通知の送信に失敗: {e}", flush=True)
+
+
+def write_trade(cfg, row):
+    path = os.path.join(HERE, cfg["log_csv"])
+    new = not os.path.exists(path)
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(["time_jst", "mode", "action", "side", "size", "price", "pnl_jpy", "reason"])
+        w.writerow(row)
+
+
+# ----------------------------------------------------------------------------
+# API クライアント
+# ----------------------------------------------------------------------------
+class GmoApiError(Exception):
+    pass
+
+
+class GmoClient:
+    def __init__(self, api_key=None, api_secret=None):
+        self.api_key = api_key or os.environ.get("GMO_API_KEY", "")
+        self.api_secret = api_secret or os.environ.get("GMO_API_SECRET", "")
+
+    # --- 共通 ---
+    @staticmethod
+    def _parse(raw):
+        res = json.loads(raw)
+        if res.get("status") != 0:
+            raise GmoApiError(res.get("messages", res))
+        return res.get("data")
+
+    def _request(self, req, retries=3):
+        for i in range(retries):
+            try:
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    return self._parse(r.read().decode())
+            except urllib.error.HTTPError as e:
+                body = e.read().decode(errors="ignore")
+                if i == retries - 1:
+                    raise GmoApiError(f"HTTP {e.code}: {body}")
+            except (urllib.error.URLError, TimeoutError) as e:
+                if i == retries - 1:
+                    raise GmoApiError(f"通信エラー: {e}")
+            time.sleep(2 * (i + 1))
+
+    def public_get(self, path, params=None):
+        url = PUBLIC_URL + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        return self._request(urllib.request.Request(url))
+
+    def _sign(self, timestamp, method, path, body=""):
+        text = timestamp + method + path + body
+        return hmac.new(self.api_secret.encode(), text.encode(), hashlib.sha256).hexdigest()
+
+    def private(self, method, path, params=None, body=None):
+        if not self.api_key or not self.api_secret:
+            raise GmoApiError("GMO_API_KEY / GMO_API_SECRET が設定されていません")
+        ts = str(int(time.time() * 1000))
+        body_str = json.dumps(body) if body is not None else ""
+        headers = {
+            "API-KEY": self.api_key,
+            "API-TIMESTAMP": ts,
+            "API-SIGN": self._sign(ts, method, path, body_str),
+        }
+        url = PRIVATE_URL + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        data = None
+        if method == "POST":
+            headers["Content-Type"] = "application/json"
+            data = body_str.encode()
+        # POSTは二重注文を避けるため再試行しない
+        return self._request(urllib.request.Request(url, data=data, headers=headers, method=method),
+                             retries=1 if method == "POST" else 3)
+
+    # --- Public ---
+    def exchange_open(self):
+        return self.public_get("/v1/status")["status"] == "OPEN"
+
+    def ticker(self, symbol):
+        return self.public_get("/v1/ticker", {"symbol": symbol})[0]
+
+    def klines(self, symbol, interval, days=3):
+        """直近 days 日分のローソク足（古い順、重複除去）"""
+        out = {}
+        # GMOの日付区切りは JST 6:00。余裕を持って days+1 日分取得
+        base = datetime.now(JST) - timedelta(hours=6)
+        for d in range(days, -1, -1):
+            date = (base - timedelta(days=d)).strftime("%Y%m%d")
+            try:
+                for k in self.public_get("/v1/klines", {"symbol": symbol, "interval": interval, "date": date}):
+                    out[int(k["openTime"])] = k
+            except GmoApiError:
+                pass  # 当日分がまだ無い時間帯など
+        return [out[t] for t in sorted(out)]
+
+    # --- Private ---
+    def margin(self):
+        return self.private("GET", "/v1/account/margin")
+
+    def open_positions(self, symbol):
+        data = self.private("GET", "/v1/openPositions", {"symbol": symbol, "page": 1, "count": 100})
+        return (data or {}).get("list", [])
+
+    def market_order(self, symbol, side, size):
+        return self.private("POST", "/v1/order", body={
+            "symbol": symbol, "side": side, "executionType": "MARKET", "size": str(size)})
+
+    def close_all(self, symbol, position_side, size):
+        """建玉を一括決済。position_side は保有中の建玉の向き（BUY/SELL）"""
+        close_side = "SELL" if position_side == "BUY" else "BUY"
+        return self.private("POST", "/v1/closeBulkOrder", body={
+            "symbol": symbol, "side": close_side, "executionType": "MARKET", "size": str(size)})
+
+
+# ----------------------------------------------------------------------------
+# 戦略
+# ----------------------------------------------------------------------------
+def sma(values, n):
+    return sum(values[-n:]) / n if len(values) >= n else None
+
+
+def crossover_signal(closes, fast, slow):
+    """直近の確定足でクロスしたら 'BUY' / 'SELL'、なければ None"""
+    if len(closes) < slow + 1:
+        return None
+    f_now, s_now = sma(closes, fast), sma(closes, slow)
+    f_prev, s_prev = sma(closes[:-1], fast), sma(closes[:-1], slow)
+    if f_prev <= s_prev and f_now > s_now:
+        return "BUY"
+    if f_prev >= s_prev and f_now < s_now:
+        return "SELL"
+    return None
+
+
+def pnl_jpy(side, entry, exit_price, size):
+    return (exit_price - entry) * size if side == "BUY" else (entry - exit_price) * size
+
+
+def exit_reason(side, entry, price, cfg):
+    move = (price - entry) / entry * 100 * (1 if side == "BUY" else -1)
+    if move <= -cfg["stop_loss_pct"]:
+        return "損切り"
+    if move >= cfg["take_profit_pct"]:
+        return "利確"
+    return None
+
+
+# ----------------------------------------------------------------------------
+# ボット本体
+# ----------------------------------------------------------------------------
+class Bot:
+    def __init__(self, cfg, client=None):
+        self.cfg = cfg
+        self.client = client or GmoClient()
+        self.mode = "DRY" if cfg["dry_run"] else "LIVE"
+        self.position = None          # {"side","size","price"}
+        self.last_candle_time = None
+        self.day = datetime.now(JST).date()
+        self.day_pnl = 0.0
+
+    # --- 建玉の把握 ---
+    def sync_position(self):
+        if self.cfg["dry_run"]:
+            return
+        pos = self.client.open_positions(self.cfg["symbol"])
+        if not pos:
+            self.position = None
+            return
+        side = pos[0]["side"]
+        size = sum(float(p["size"]) for p in pos if p["side"] == side)
+        avg = sum(float(p["price"]) * float(p["size"]) for p in pos if p["side"] == side) / size
+        if any(p["side"] != side for p in pos):
+            log("⚠ 買いと売りの建玉が混在しています。手動で整理してください。")
+        self.position = {"side": side, "size": size, "price": avg}
+
+    # --- 売買 ---
+    def open(self, side, price, reason):
+        if self.day_pnl <= -self.cfg["daily_max_loss_jpy"]:
+            log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_pnl:,.0f}円）")
+            return
+        size = self.cfg["size"]
+        if not self.cfg["dry_run"]:
+            self.client.market_order(self.cfg["symbol"], side, size)
+            time.sleep(2)
+            self.sync_position()
+            price = self.position["price"] if self.position else price
+        else:
+            self.position = {"side": side, "size": size, "price": price}
+        log(f"新規 {side} {size} @ {price:,.0f}（{reason}）")
+        notify(self.cfg, f"[{self.mode}] 新規 {side} {size} @ {price:,.0f}円（{reason}）")
+        write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "OPEN", side, size, price, "", reason])
+
+    def close(self, price, reason):
+        p = self.position
+        if not self.cfg["dry_run"]:
+            self.client.close_all(self.cfg["symbol"], p["side"], p["size"])
+        pnl = pnl_jpy(p["side"], p["price"], price, p["size"])
+        self.day_pnl += pnl
+        log(f"決済 {p['side']} {p['size']} @ {price:,.0f} 損益(概算) {pnl:+,.0f}円（{reason}）")
+        notify(self.cfg, f"[{self.mode}] 決済 {p['side']} @ {price:,.0f}円 損益 {pnl:+,.0f}円（{reason}）\n本日 {self.day_pnl:+,.0f}円")
+        write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", p["side"], p["size"],
+                               price, round(pnl), reason])
+        self.position = None
+        if not self.cfg["dry_run"]:
+            time.sleep(2)
+            self.sync_position()
+
+    # --- 1サイクル ---
+    def step(self):
+        today = datetime.now(JST).date()
+        if today != self.day:
+            self.day, self.day_pnl = today, 0.0
+
+        if not self.client.exchange_open():
+            log("取引所がメンテナンス中のため待機")
+            return
+
+        t = self.client.ticker(self.cfg["symbol"])
+        price = float(t["last"])
+
+        # 損切り・利確チェック（毎回）
+        if self.position:
+            r = exit_reason(self.position["side"], self.position["price"], price, self.cfg)
+            if r:
+                self.close(price, r)
+
+        # シグナル（新しい足が確定した時だけ）
+        candles = self.client.klines(self.cfg["symbol"], self.cfg["interval"])
+        closed = candles[:-1]  # 最後の足は未確定
+        if not closed:
+            return
+        newest = int(closed[-1]["openTime"])
+        if newest == self.last_candle_time:
+            return
+        self.last_candle_time = newest
+
+        closes = [float(c["close"]) for c in closed]
+        sig = crossover_signal(closes, self.cfg["fast_period"], self.cfg["slow_period"])
+        pos_txt = f"{self.position['side']} @ {self.position['price']:,.0f}" if self.position else "なし"
+        log(f"価格 {price:,.0f} / シグナル {sig or '-'} / 建玉 {pos_txt} / 本日損益 {self.day_pnl:+,.0f}円")
+        if not sig:
+            return
+
+        if self.position and self.position["side"] != sig:
+            self.close(price, "逆シグナル")
+        if not self.position and (sig == "BUY" or self.cfg["allow_short"]):
+            self.open(sig, price, "SMAクロス")
+
+    def run(self):
+        log(f"起動: {self.cfg['symbol']} {self.cfg['interval']} SMA{self.cfg['fast_period']}/"
+            f"{self.cfg['slow_period']} モード={self.mode}")
+        if not self.cfg["dry_run"]:
+            log("⚠ LIVEモード: 実際に注文が出ます")
+            self.sync_position()
+        notify(self.cfg, f"起動しました（{self.mode} / {self.cfg['symbol']}）")
+        err_count = 0
+        while True:
+            try:
+                self.step()
+                err_count = 0
+            except KeyboardInterrupt:
+                notify(self.cfg, "停止しました")
+                raise
+            except Exception as e:  # 予期しないエラーでも止まらない
+                err_count += 1
+                log(f"エラー: {e!r}")
+                if err_count in (1, 10):  # 通知が連発しないように
+                    notify(self.cfg, f"⚠ エラー（{err_count}回連続）: {e}")
+            time.sleep(self.cfg["poll_seconds"])
+
+
+# ----------------------------------------------------------------------------
+# 1回だけ実行（GitHub Actions など、定期的に起動される環境用）
+# 状態は state.json に保存して次回に引き継ぐ
+# ----------------------------------------------------------------------------
+def run_once(cfg, client):
+    path = os.path.join(HERE, "state.json")
+    state = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+
+    bot = Bot(cfg, client)
+    bot.position = state.get("position")
+    bot.last_candle_time = state.get("last_candle_time")
+    if state.get("day") == str(bot.day):
+        bot.day_pnl = state.get("day_pnl", 0.0)
+    if not cfg["dry_run"]:
+        bot.sync_position()  # 本番は取引所の建玉を正とする
+
+    log(f"定期実行: {cfg['symbol']} モード={bot.mode}")
+    try:
+        bot.step()
+    except Exception as e:
+        log(f"エラー: {e!r}")
+        if state.get("errors", 0) in (0, 5):  # 通知が連発しないように
+            notify(cfg, f"⚠ エラー: {e}")
+        state["errors"] = state.get("errors", 0) + 1
+    else:
+        state["errors"] = 0
+
+    state.update({"position": bot.position, "last_candle_time": bot.last_candle_time,
+                  "day": str(bot.day), "day_pnl": bot.day_pnl})
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
+    if state["errors"]:
+        sys.exit(1)
+
+
+# ----------------------------------------------------------------------------
+# バックテスト（確定足の終値で売買、手数料・スリッページ・レバレッジ手数料は考慮しない簡易版）
+# ----------------------------------------------------------------------------
+def backtest(cfg, candles):
+    pos, trades = None, []
+    closes = []
+    for c in candles:
+        hi, lo, close = float(c["high"]), float(c["low"]), float(c["close"])
+        # 足の途中で損切り/利確に触れたか（両方触れた場合は損切り優先＝保守的）
+        if pos:
+            sgn = 1 if pos["side"] == "BUY" else -1
+            sl = pos["price"] * (1 - sgn * cfg["stop_loss_pct"] / 100)
+            tp = pos["price"] * (1 + sgn * cfg["take_profit_pct"] / 100)
+            hit_sl = lo <= sl if sgn == 1 else hi >= sl
+            hit_tp = hi >= tp if sgn == 1 else lo <= tp
+            if hit_sl or hit_tp:
+                px = sl if hit_sl else tp
+                trades.append(pnl_jpy(pos["side"], pos["price"], px, cfg["size"]))
+                pos = None
+        closes.append(close)
+        sig = crossover_signal(closes, cfg["fast_period"], cfg["slow_period"])
+        if sig:
+            if pos and pos["side"] != sig:
+                trades.append(pnl_jpy(pos["side"], pos["price"], close, cfg["size"]))
+                pos = None
+            if not pos and (sig == "BUY" or cfg["allow_short"]):
+                pos = {"side": sig, "price": close}
+    if pos:
+        trades.append(pnl_jpy(pos["side"], pos["price"], closes[-1], cfg["size"]))
+
+    total = sum(trades)
+    wins = [t for t in trades if t > 0]
+    eq, peak, mdd = 0.0, 0.0, 0.0
+    for t in trades:
+        eq += t
+        peak = max(peak, eq)
+        mdd = min(mdd, eq - peak)
+    return {"trades": len(trades), "win_rate": (len(wins) / len(trades) * 100) if trades else 0.0,
+            "total_pnl": total, "max_drawdown": mdd}
+
+
+# ----------------------------------------------------------------------------
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
+    cfg = load_config()
+    client = GmoClient()
+
+    if cmd == "run":
+        Bot(cfg, client).run()
+    elif cmd == "once":
+        run_once(cfg, client)
+    elif cmd == "backtest":
+        days = int(sys.argv[2]) if len(sys.argv) > 2 else 30
+        log(f"{days}日分のローソク足を取得中…")
+        candles = client.klines(cfg["symbol"], cfg["interval"], days=days)[:-1]
+        r = backtest(cfg, candles)
+        print(f"\n期間: {days}日 / 足: {cfg['interval']} / 本数: {len(candles)}")
+        print(f"取引回数: {r['trades']}  勝率: {r['win_rate']:.1f}%")
+        print(f"損益合計: {r['total_pnl']:+,.0f}円  最大ドローダウン: {r['max_drawdown']:,.0f}円")
+        print("※手数料・スリッページ・レバレッジ手数料は含みません")
+    elif cmd == "status":
+        m = client.margin()
+        print(json.dumps(m, ensure_ascii=False, indent=2))
+        print(json.dumps(client.open_positions(cfg["symbol"]), ensure_ascii=False, indent=2))
+    else:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main()
