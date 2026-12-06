@@ -1,0 +1,15 @@
+name: 診断（一時）
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: GMO公開APIがブラウザから読めるか（CORS）
+        run: |
+          curl -s -D - -o /dev/null -H "Origin: https://ia9241103-svg.github.io" "https://api.coin.z.com/public/v1/ticker?symbol=BTC_JPY" | grep -i -E "^HTTP|access-control" || true
+          echo ---
+          curl -s -D - -o /dev/null -X OPTIONS -H "Origin: https://ia9241103-svg.github.io" -H "Access-Control-Request-Method: GET" "https://api.coin.z.com/public/v1/klines?symbol=BTC_JPY&interval=1min&date=20261206" | grep -i -E "^HTTP|access-control" || true
+          echo ---
+          curl -s "https://ia9241103-svg.github.io/gmo-bot/?t=$(date +%s)" | grep -c "4時間" || true
+          curl -s -D - -o /dev/null "https://ia9241103-svg.github.io/gmo-bot/" | grep -i -E "cache-control|age:|last-modified" || true
