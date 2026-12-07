@@ -344,7 +344,7 @@ function render(D) {
         <p>${O.adopted ? "より良い組み合わせに切り替えました" : "今の組み合わせを続けます"}</p>
         <ul style="margin-top:6px">${(O.portfolio_labels || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
         <p class="lbl" style="margin-top:8px">仮想取引 直近7日：<span class="${cls(L.pnl)}">${yen(L.pnl, 1)}</span>・${L.trades}回・勝率${L.win_rate}%</p></section>
-      ${O.venue === "hl" ? `<section class="card sec"><h3>銘柄の選び方</h3><p>Hyperliquidで売買代金が大きい${(O.candidates || []).length}銘柄から、過去60日で設定を作り、直近30日で確かめて選んでいます。手数料（往復0.09%）も入れて計算しています。</p><p class="lbl" style="margin-top:8px">候補：${esc((O.candidates || []).map(sym).join("・"))}</p></section>` : ""}
+      ${O.venue === "hl" ? `<section class="card sec"><h3>銘柄の選び方</h3><p>Hyperliquidで売買代金が大きい${(O.candidates || []).length}銘柄から、過去60日で設定を作り、直近30日で確かめて選んでいます。取引手数料（指値0.015%・成行0.045%）と、持っている間の資金調達率も入れて計算しています。</p><p class="lbl" style="margin-top:8px">候補：${esc((O.candidates || []).map(sym).join("・"))}</p></section>` : ""}
       <section class="card sec" ${O.venue === "hl" ? 'hidden' : ""}><h3>今日の相場</h3><ul>${(R.reasons || []).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
         ${M.funding_rate || M.global ? `<p class="lbl" style="margin-top:8px">${M.funding_rate ? `BTC資金調達率（日足） ${(M.funding_rate.latest * 100).toFixed(4)}%` : ""}${M.global ? `・市場全体 24h ${M.global.mcap_chg_24h > 0 ? "+" : ""}${M.global.mcap_chg_24h}%・BTC占有率 ${M.global.btc_dominance}%` : ""}</p>` : ""}</section>
       ${G ? `<section class="card sec"><h3>Gemini の意見</h3><p>${esc((G.comment || "").slice(0, 110))}${(G.comment || "").length > 110 ? "…" : ""}</p>

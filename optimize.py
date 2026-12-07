@@ -97,6 +97,18 @@ def fetch(client, symbol, interval, days):
 FUNDING = {}   # 銘柄 → (時刻のリスト, 資金調達率の累積和)。Hyperliquid版の分析で入れる。無い銘柄はGMOのレバレッジ手数料で計算
 
 
+FEES = {}      # 銘柄 → (Maker手数料%, Taker手数料%)。Hyperliquid版の分析で入れる
+GMO_FREE = {"BTC", "ETH", "BCH", "LTC", "XRP"}   # GMOレバレッジ: この5銘柄は手数料無料、ほかはTaker 0.03%
+
+
+def fee_rates(sym):
+    if sym in FEES:
+        return FEES[sym]
+    if sym.endswith("_JPY"):
+        return (0.0, 0.0) if sym.split("_")[0] in GMO_FREE else (0.0, 0.03)
+    return (0.0, 0.0)
+
+
 def funding_sum(fd, a_ms, b_ms):
     """(a, b] の間に付いた1時間ごとの資金調達率の合計"""
     import bisect
@@ -114,13 +126,16 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
     pos, pend, pnls = None, None, []
 
     fd = FUNDING.get(p["symbol"])
+    mk, tk = fee_rates(p["symbol"])
     bar_ms = hours * 3_600_000
 
-    def exit_(px, bars):
+    def exit_(px, bars, maker_exit=False):
         units = notional / pos["price"]
         gross = (px - pos["price"]) * units * (1 if pos["side"] == "BUY" else -1)
         sp = spread_pct / 2 if pos.get("maker") else spread_pct   # 指値で入ればスプレッドは出口の半分だけ
         cost = notional * sp / 100
+        # 取引手数料: 指値で入った・利確の指値で出た時はMaker、それ以外はTaker
+        cost += notional * ((mk if pos.get("maker") else tk) + (mk if maker_exit else tk)) / 100
         if fd:   # Hyperliquid: 持っている間の資金調達率（プラスなら買いが払い、売りが受け取る）
             t0 = c[pos["i"]][0] + bar_ms
             cost += notional * funding_sum(fd, t0, t0 + bars * bar_ms) * (1 if pos["side"] == "BUY" else -1)
@@ -151,7 +166,7 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
             hit_sl = l <= sl if sgn == 1 else h >= sl
             hit_tp = h >= tp if sgn == 1 else l <= tp
             if hit_sl or hit_tp:
-                exit_(sl if hit_sl else tp, i - pos["i"])
+                exit_(sl if hit_sl else tp, i - pos["i"], maker_exit=not hit_sl)
                 pos = None
             else:
                 pos["peak"] = max(pos["peak"], h) if sgn == 1 else min(pos["peak"], l)

@@ -14,7 +14,8 @@ ITV = {"1min": "1m", "5min": "5m", "15min": "15m", "30min": "30m", "1hour": "1h"
        "4hour": "4h", "1day": "1d", "1week": "1w", "1month": "1M"}
 ITV_MS = {"1min": 6e4, "5min": 3e5, "15min": 9e5, "30min": 18e5, "1hour": 36e5,
           "4hour": 144e5, "1day": 864e5, "1week": 6048e5, "1month": 2592e6}
-TAKER_FEE_PCT = 0.045   # Hyperliquid の基本の手数料（成行）。分析ではこれを往復でコストに入れる
+TAKER_FEE_PCT = 0.045   # Hyperliquid の基本の手数料（成行・Taker）
+MAKER_FEE_PCT = 0.015   # 指値で板に置いて約定した時（Maker）
 
 
 class HlApiError(Exception):
@@ -158,6 +159,9 @@ class HlClient:
         except Exception:
             return 0.0
         return notional_jpy * sum(r for _, r in rates) * (1 if side == "BUY" else -1)
+
+    def fee_rates(self, symbol):
+        return MAKER_FEE_PCT, TAKER_FEE_PCT
 
     def derivs(self):
         """全銘柄の資金調達率・建玉・24時間の出来高（ドル）"""

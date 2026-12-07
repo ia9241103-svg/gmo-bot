@@ -276,6 +276,10 @@ class GmoClient:
         n = int((end_ms - shift) // day) - int((start_ms - shift) // day)
         return notional_jpy * 0.0004 * max(0, n)
 
+    def fee_rates(self, symbol):
+        """取引所（レバレッジ）の手数料 (Maker%, Taker%)"""
+        return (0.0, 0.0) if symbol.split("_")[0] in ("BTC", "ETH", "BCH", "LTC", "XRP") else (0.0, 0.03)
+
     def market_order(self, symbol, side, size):
         return self.private("POST", "/v1/order", body={
             "symbol": symbol, "side": side, "executionType": "MARKET", "size": str(size)})
@@ -959,13 +963,21 @@ class Bot:
                 hold_cost = self.client.holding_cost(self.cfg["symbol"], p["side"], p["price"] * p["size"], p["opened_ms"])
             except Exception as ex:
                 log(f"金利・手数料の計算に失敗（0円として続行）: {ex!r}")
+        trade_fee = 0.0
+        if hasattr(self.client, "fee_rates"):
+            mk, tk = self.client.fee_rates(self.cfg["symbol"])
+            in_rate = mk if str(p.get("why", "")).endswith("指値") else tk
+            out_rate = mk if (self.cfg["dry_run"] and reason == "利確") else tk
+            trade_fee = (p["price"] * p["size"] * in_rate + price * p["size"] * out_rate) / 100
+        hold_cost += trade_fee
         pnl -= hold_cost
         p["hold_cost"] = round(hold_cost)
+        p["trade_fee"] = round(trade_fee)
         self.day_pnl += pnl
         self.total_pnl += pnl
         sym = self.cfg["symbol"].replace("_JPY", "")
         log(f"{sym} 決済 {p['side']} {p['size']} @ {px(price)} 損益(概算) {pnl:+,.0f}円（{reason}）"
-            + (f" 金利・手数料 {-hold_cost:+,.0f}円込み" if hold_cost else ""))
+            + (f" 金利・手数料 {-hold_cost:+,.0f}円込み（うち取引手数料 {-trade_fee:+,.0f}円）" if hold_cost else ""))
         rv = self.add_review(p, price, reason, pnl)
         notify(self.cfg, f"[{self.mode}] {sym} 決済 @ {px(price)}円 損益 {pnl:+,.0f}円（{reason}）"
                          + (f"\n（金利・手数料 {-hold_cost:+,.0f}円込み）" if hold_cost else "")

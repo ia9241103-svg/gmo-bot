@@ -13,7 +13,7 @@ import sys
 from datetime import datetime
 
 from gmo_fx_bot import GEMINI_MODEL, GmoClient, HERE, JST, STRAT_KEYS, gemini_call, load_config, log, notify, portfolio, run_once
-from hl_client import HlClient, TAKER_FEE_PCT
+from hl_client import HlClient, MAKER_FEE_PCT, TAKER_FEE_PCT
 
 CFG_PATH = os.path.join(HERE, "config_hl.json")
 SKIP = {"USDC", "USDT", "USDE", "FDUSD", "PURR"}   # ドル連動のコインなどは除外
@@ -64,9 +64,11 @@ def optimize():
     for sym in symbols:
         try:
             t = client.ticker(sym)
-            spreads[sym] = max(0.01, (t["ask"] - t["bid"]) / t["last"] * 100) + 2 * TAKER_FEE_PCT
+            spreads[sym] = max(0.01, (t["ask"] - t["bid"]) / t["last"] * 100)
+            O.FEES[sym] = (MAKER_FEE_PCT, TAKER_FEE_PCT)   # 取引手数料はスプレッドとは別に計算
         except Exception:
-            spreads[sym] = 0.15
+            spreads[sym] = 0.05
+            O.FEES[sym] = (MAKER_FEE_PCT, TAKER_FEE_PCT)
 
     data = {}
     for sym in symbols:
@@ -142,7 +144,7 @@ def optimize():
             "virtual_live": O.analyze_live(cfg),
             "recent_trades": list(csv.DictReader(open(lp, encoding="utf-8")))[-30:] if os.path.exists(lp) else [],
             "current_portfolio": current_pf,
-            "cost_pct_round_trip": {k: round(v, 3) for k, v in spreads.items()},
+            "spread_pct": {k: round(v, 3) for k, v in spreads.items()},
             "best_per_symbol": {k: {"params": v["params"], "train": v["train"], "test": v["test"]} for k, v in per_symbol.items()},
             "notional_jpy_per_trade": notional,
             "trade_reviews_by_symbol": rv_stats,
