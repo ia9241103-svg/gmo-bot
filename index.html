@@ -354,8 +354,8 @@ function render(D) {
   } else $("ai").innerHTML = `<div class="empty">毎朝5時すぎに分析が更新されます</div>`;
   { const RV = ((window._last || {}).reviews || []).slice(-40);
     const NAME = { near_tp: "一時は利確近くまで行って損切り", fake: "入ってすぐ逆行（だまし）", loss_normal: "想定内の損切り", trail_win: "トレーリングで利益確保", trail_loss: "トレーリングで損切り",
-      tp: "利確", gave_back: "含み益を逃した", shock: "相場全体の急変で撤退", reverse: "逆のサインで決済", cut: "見切り", manual: "手動など" };
-    const AFT = { tp_early: "利確後もさらに伸びた", sl_tight: "損切り後に利確ラインまで反転", sl_recovered: "損切り後に建値まで戻った", cut_early: "見切りが早すぎた", cut_saved: "見切りで損を減らせた" };
+      tp: "利確", smart_tp: "早めの利確", gave_back: "含み益を逃した", shock: "相場全体の急変で撤退", reverse: "逆のサインで決済", cut: "見切り", manual: "手動など" };
+    const AFT = { tp_early: "利確後もさらに伸びた", sl_tight: "損切り後に利確ラインまで反転", sl_recovered: "損切り後に建値まで戻った", cut_early: "見切りが早すぎた", cut_saved: "見切りで損を減らせた", smart_early: "早め利確が早すぎた", smart_ok: "早め利確が正解だった" };
     const cnt = (arr, f) => arr.reduce((m, r) => { const k = f(r); if (k) m[k] = (m[k] || 0) + 1; return m; }, {});
     const a = cnt(RV, r => r.code), b = cnt(RV, r => r.after && AFT[r.after.code] ? r.after.code : null);
     const list = (m, N) => Object.entries(m).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<li>${esc(N[k] || k)}：${v}回</li>`).join("");

@@ -404,6 +404,8 @@ def review_trade(cfg, p, exit_price, reason, pnl):
             code, text = "trail_loss", f"トレーリングの損切りに掛かって決済（最大+{fav:.2f}%）"
     elif reason.startswith("利確"):
         code, text = "tp", f"利確（途中の最大含み損は-{adv:.2f}%。損切りまでの余裕は{max(0, sl - adv):.2f}%）"
+    elif reason.startswith("利益確保"):
+        code, text = "smart_tp", f"{reason}：+{exit_mv:.2f}%で確定（最大+{fav:.2f}%、利確ラインは+{tp:g}%）"
     elif "撤退" in reason:
         code, text = "shock", f"{reason}（最大+{fav:.2f}% / 最大-{adv:.2f}%・決済時{exit_mv:+.2f}%）"
     elif reason.startswith("見切り"):
@@ -454,6 +456,11 @@ def follow_up_reviews(cfg, bots, hours=3):
             a = {"code": "tp_early", "text": f"決済後{hours}時間でさらに+{best:.2f}%伸びた → 利確が近い／トレーリング向き"}
         elif r["reason"].startswith("損切り") and reached_tp:
             a = {"code": "sl_tight", "text": f"損切り後{hours}時間以内に反転して利確ラインまで届いた → 損切りが近すぎた可能性"}
+        elif r["code"] == "smart_tp":
+            if best >= max(0.5, r["tp_pct"] - r["exit_pct"]):
+                a = {"code": "smart_early", "text": f"早めに利確した後{hours}時間でさらに+{best:.2f}%伸びた → 早め利確が早すぎた"}
+            else:
+                a = {"code": "smart_ok", "text": f"早めに利確した後は伸びなかった（+{best:.2f}%まで）→ 良い判断"}
         elif r["code"] == "cut":
             worst_after = ((1 - lo / r["entry"]) if buy else (hi / r["entry"] - 1)) * 100
             if reached_tp:
@@ -1060,6 +1067,19 @@ class Bot:
             if not passes_filters(sig, sig_i, closes, fl, ind):
                 log(f"{self.cfg['symbol']} {sig}サインはルールの追加条件で見送り")
                 sig = None
+        # 早めの利確: 利益が出ているのに伸びが止まった（短期線の逆側で終わった）か、過熱（RSI）したら確定
+        p_ = self.position
+        if p_ and self.cfg.get("smart_tp") and new_idx and not (sig and sig != p_["side"]):
+            d_ = 1 if p_["side"] == "BUY" else -1
+            fav_ = ((p_.get("peak") or p_["price"]) / p_["price"] - 1) * 100 * d_
+            cur_ = (closes[-1] / p_["price"] - 1) * 100 * d_
+            half = 0.5 * self.cfg["take_profit_pct"]
+            f_last = sma(closes, fp)
+            rsi_ = rsi_series(closes)[-1]
+            if f_last and fav_ >= half and cur_ > 0 and (closes[-1] - f_last) * d_ < 0:
+                self.close(price, "利益確保（伸びが止まった）")
+            elif rsi_ is not None and cur_ >= half and (rsi_ >= 75 if d_ == 1 else rsi_ <= 25):
+                self.close(price, f"利益確保（過熱 RSI{rsi_:.0f}）")
         # 見切り: 入ってから3本たっても伸びず、短期線の逆側で終わったら、損切りを待たずに決済
         p_ = self.position
         if p_ and self.cfg.get("early_exit") and new_idx and p_.get("opened_ms") and not (sig and sig != p_["side"]):
@@ -1109,7 +1129,7 @@ class Bot:
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
 STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct", "entry_order",
-              "trend_ma", "rsi_max", "atr_min", "confirm", "pullback", "early_exit")
+              "trend_ma", "rsi_max", "atr_min", "confirm", "pullback", "early_exit", "smart_tp")
 
 
 def portfolio(cfg):

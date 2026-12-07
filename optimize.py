@@ -44,6 +44,8 @@ PARAMS = {
 }
 EARLY_BARS = 3            # 見切り: 入ってからこの本数たっても伸びない時に判断
 EARLY_FAV = 0.3           # 見切り: 含み益が利確幅のこの割合に届いていなければ
+SMART_TP_HALF = 0.5       # 早めの利確: 利確幅のこの割合以上の利益が出ている時だけ
+SMART_TP_RSI = 75         # 早めの利確: 買いならRSIがこれ以上（売りなら 100-これ 以下）で過熱とみる
 LIMIT_WAIT_HOURS = 2      # 指値を待つ時間（ボットの limit_wait_runs × 約1時間）
 LIMIT_AWAY_PCT = 0.7
 INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
@@ -135,7 +137,17 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
                 pos = None
             else:
                 pos["peak"] = max(pos["peak"], h) if sgn == 1 else min(pos["peak"], l)
-                if p.get("early_exit") and i - pos["i"] >= EARLY_BARS and F[i] is not None:
+                if p.get("smart_tp") and F[i] is not None:
+                    fav = (pos["peak"] / pos["price"] - 1) * 100 * sgn
+                    cur = (cl / pos["price"] - 1) * 100 * sgn
+                    half = SMART_TP_HALF * p["take_profit_pct"]
+                    rsi = indicators(c, 0)["rsi"][i]
+                    stalled = fav >= half and cur > 0 and (cl < F[i] if sgn == 1 else cl > F[i])
+                    hot = cur >= half and rsi is not None and (rsi >= SMART_TP_RSI if sgn == 1 else rsi <= 100 - SMART_TP_RSI)
+                    if stalled or hot:
+                        exit_(cl, i - pos["i"])   # 伸びが止まった・過熱 → 利益が残っているうちに確定
+                        pos = None
+                if pos and p.get("early_exit") and i - pos["i"] >= EARLY_BARS and F[i] is not None:
                     fav = (pos["peak"] / pos["price"] - 1) * 100 * sgn
                     if fav < EARLY_FAV * p["take_profit_pct"] and (cl < F[i] if sgn == 1 else cl > F[i]):
                         exit_(cl, i - pos["i"])   # 思った方向に進まないので見切る
@@ -187,13 +199,14 @@ def add_variants(res, sym, data, spreads, notional, top=9):
     """学習で上位の設定に「見切りあり」版も作って試す（全部の組み合わせを倍にすると時間がかかるため）"""
     extra = []
     for _, p, tr in res[:top]:
-        if p.get("early_exit"):
-            continue
-        q = {**p, "early_exit": 1}
-        c = data[(sym, q["interval"])]
-        t2 = simulate(c, q, notional, spreads[sym], 0, split_index(c))
-        if t2["trades"] >= MIN_TRADES:
-            extra.append((score(t2), q, t2))
+        for v in ({"early_exit": 1}, {"smart_tp": 1}, {"early_exit": 1, "smart_tp": 1}):
+            q = {**p, **v}
+            if q == p:
+                continue
+            c = data[(sym, q["interval"])]
+            t2 = simulate(c, q, notional, spreads[sym], 0, split_index(c))
+            if t2["trades"] >= MIN_TRADES:
+                extra.append((score(t2), q, t2))
     return sorted(res + extra, key=lambda x: x[0], reverse=True), len(extra)
 
 
@@ -204,6 +217,8 @@ HINT_RULES = {
     "wider_sl":   ({"sl_tight", "sl_recovered", "fake"}, None, "損切りが近い・だましが多い → 損切り幅の広い設定を優先して試す"),
     "no_cut":     ({"cut_early"}, lambda p: not p.get("early_exit"), "見切りが早すぎる → 見切りなしを優先して試す"),
     "cut_on":     ({"cut_saved", "loss_normal"}, lambda p: bool(p.get("early_exit")), "伸びない取引の損が大きい → 見切りありを優先して試す"),
+    "smart_on":   ({"near_tp", "gave_back"}, lambda p: bool(p.get("smart_tp")), "利確の手前で反落しやすい → 早め利確ありを優先して試す"),
+    "smart_off":  ({"smart_early"}, lambda p: not p.get("smart_tp"), "早め利確のあとも伸びやすい → 早め利確なしを優先して試す"),
 }
 
 
@@ -311,7 +326,8 @@ def normalize(p, usable):
              "trail_pct": snap(p.get("trail_pct", 0), PARAMS["trail_pct"]),
              "entry_order": p.get("entry_order") if p.get("entry_order") in ("limit", "market") else "limit",
              "pullback": 1 if p.get("pullback") else 0,
-             "early_exit": 1 if p.get("early_exit") else 0}
+             "early_exit": 1 if p.get("early_exit") else 0,
+             "smart_tp": 1 if p.get("smart_tp") else 0}
         q.update({k: v for k, v in (load_config().get("rule_filters", {}).get(q["symbol"], {})).items()})
     except Exception:
         return None
@@ -333,7 +349,7 @@ def ask_gemini(summary):
         "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
         "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_JPY\", \"interval\": \"1hour\", "
         "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
-        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"early_exit\": 0, \"reason\": \"...\"}]}\n\n"
+        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"early_exit\": 0, \"smart_tp\": 0, \"reason\": \"...\"}]}\n\n"
         + json.dumps(summary, ensure_ascii=False))
     res = _gemini_req(f"/models/{model}:generateContent", {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -406,7 +422,8 @@ def label(p):
             + (f" トレール{p['trail_pct']}%" if p.get("trail_pct") else "")
             + (" 成行" if p.get("entry_order") == "market" else " 指値")
             + (" 押し目あり" if p.get("pullback") else "")
-            + (" 見切りあり" if p.get("early_exit") else ""))
+            + (" 見切りあり" if p.get("early_exit") else "")
+            + (" 早め利確あり" if p.get("smart_tp") else ""))
 
 
 def main():
