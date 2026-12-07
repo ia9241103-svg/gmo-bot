@@ -189,5 +189,29 @@
 "code": "reverse",
 "text": "逆のサインで決済（最大+0.82% / 最大-2.12%）",
 "after": null
+},
+{
+"time": "2026-12-08T08:01:16+09:00",
+"close_ms": 1796684476458,
+"symbol": "kPEPE_HL",
+"side": "BUY",
+"entry_reason": "押し目・指値",
+"entry": 0.59213,
+"exit": 0.5799892807255629,
+"reason": "見切り",
+"pnl": -6280,
+"hold_min": 415,
+"interval": "1hour",
+"mfe_pct": 0.426,
+"mae_pct": 2.82,
+"exit_pct": -2.05,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 129,
+"code": "cut",
+"text": "思った方向に進まず6.9時間で見切り（最大+0.43%・決済時-2.05%）",
+"after": null
 }
 ]
