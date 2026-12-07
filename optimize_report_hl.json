@@ -1,95 +1,205 @@
 {
  "venue": "hl",
- "run_at": "2026-12-07 21:18",
+ "run_at": "2026-12-08 06:45",
  "days": 90,
  "test_days": 30,
  "notional_jpy": 300000,
  "max_coins": 8,
- "usdjpy": 160.374,
+ "usdjpy": 160.259,
  "candidates": [
   "BTC_HL",
   "ETH_HL",
   "HYPE_HL",
   "ZEC_HL",
   "SOL_HL",
-  "STRK_HL",
-  "XRP_HL",
   "NEAR_HL",
+  "XRP_HL",
+  "STRK_HL",
   "XMR_HL",
+  "LIT_HL",
   "kPEPE_HL",
   "DOGE_HL",
-  "LIT_HL",
-  "SUI_HL",
-  "ADA_HL"
+  "VVV_HL",
+  "XPL_HL",
+  "SUI_HL"
  ],
  "spreads": {
-  "BTC_HL": 0.1,
-  "ETH_HL": 0.1,
-  "HYPE_HL": 0.116,
-  "ZEC_HL": 0.1,
-  "SOL_HL": 0.1,
-  "STRK_HL": 0.163,
-  "XRP_HL": 0.1,
-  "NEAR_HL": 0.1,
-  "XMR_HL": 0.125,
-  "kPEPE_HL": 0.117,
-  "DOGE_HL": 0.1,
-  "LIT_HL": 0.161,
-  "SUI_HL": 0.102,
-  "ADA_HL": 0.105
+  "BTC_HL": 0.01,
+  "ETH_HL": 0.01,
+  "HYPE_HL": 0.01,
+  "ZEC_HL": 0.01,
+  "SOL_HL": 0.01,
+  "NEAR_HL": 0.01,
+  "XRP_HL": 0.01,
+  "STRK_HL": 0.039,
+  "XMR_HL": 0.01,
+  "LIT_HL": 0.016,
+  "kPEPE_HL": 0.027,
+  "DOGE_HL": 0.01,
+  "VVV_HL": 0.016,
+  "XPL_HL": 0.027,
+  "SUI_HL": 0.01
  },
  "holding": [
-  "HYPE_HL",
-  "LIT_HL",
   "kPEPE_HL"
  ],
- "tested": 72954,
+ "tested": 78165,
  "live": {
   "all": {
-   "trades": 1,
-   "pnl": -680,
-   "win_rate": 0,
-   "avg_win": 0,
-   "avg_loss": -680,
+   "trades": 7,
+   "pnl": -3135,
+   "win_rate": 29,
+   "avg_win": 1634,
+   "avg_loss": -1280,
    "by_reason": {
-    "損切り": 0,
+    "損切り": 1,
     "利確": 0,
-    "逆シグナル": 0
+    "逆シグナル": 1
    }
   },
   "last7": {
-   "trades": 1,
-   "pnl": -680,
-   "win_rate": 0,
-   "avg_win": 0,
-   "avg_loss": -680,
+   "trades": 7,
+   "pnl": -3135,
+   "win_rate": 29,
+   "avg_win": 1634,
+   "avg_loss": -1280,
    "by_reason": {
-    "損切り": 0,
+    "損切り": 1,
     "利確": 0,
-    "逆シグナル": 0
+    "逆シグナル": 1
    }
   }
  },
  "notes": [
-  "HYPE_HL: ポジション保有中のため設定を維持",
-  "LIT_HL: ポジション保有中のため設定を維持",
   "kPEPE_HL: ポジション保有中のため設定を維持"
  ],
  "review_hints": {},
  "review_stats": {
   "ZEC_HL": {
-   "n": 1,
-   "pnl": -680,
+   "n": 2,
+   "pnl": -812,
    "codes": {
+    "ok": 2,
+    "trail_loss": 2
+   },
+   "avg_mfe_pct": 1.179,
+   "avg_mae_pct": 0.611
+  },
+  "LIT_HL": {
+   "n": 1,
+   "pnl": 1670,
+   "codes": {
+    "tp_early": 1,
+    "trail_win": 1
+   },
+   "avg_mfe_pct": 1.56,
+   "avg_mae_pct": 0.473
+  },
+  "kPEPE_HL": {
+   "n": 1,
+   "pnl": -1024,
+   "codes": {
+    "ok": 1,
     "trail_loss": 1
    },
-   "avg_mfe_pct": 1.351,
-   "avg_mae_pct": 0.818
+   "avg_mfe_pct": 1.094,
+   "avg_mae_pct": 0.664
+  },
+  "HYPE_HL": {
+   "n": 1,
+   "pnl": 1597,
+   "codes": {
+    "tp_early": 1,
+    "trail_win": 1
+   },
+   "avg_mfe_pct": 2.884,
+   "avg_mae_pct": 0.894
+  },
+  "DOGE_HL": {
+   "n": 1,
+   "pnl": -3212,
+   "codes": {
+    "loss_normal": 1,
+    "sl_recovered": 1
+   },
+   "avg_mfe_pct": 0.677,
+   "avg_mae_pct": 1.01
+  },
+  "XRP_HL": {
+   "n": 1,
+   "pnl": -1354,
+   "codes": {
+    "reverse": 1
+   },
+   "avg_mfe_pct": 0.824,
+   "avg_mae_pct": 2.12
   }
  },
- "gemini": null,
+ "gemini": {
+  "model": "gemini-4-hydrogen",
+  "comment": "仮想取引7戦は2勝5敗（勝率29%、損益-3,135円）。良い点は平均勝ち(1,634円)が平均負け(-1,280円)を上回り、HYPE・LITで利確できた点、ZECやLIT等で検証期間も好調な点。悪い点はDOGEの損切り1%設定による損切り貧乏(sl_recovered)、ZEC・kPEPEの1%トレールによる建値付近の撤退(trail_loss)、XRPの逆シグナル損。リスクは狭すぎるトレール/SLでのノイズ狩り、kPEPE等の広めなスプレッド(0.027%)、NEARやVVVに見られる学習期間への過剰適合。",
+  "checked": [
+   {
+    "params": {
+     "symbol": "DOGE_HL",
+     "interval": "1hour",
+     "fast_period": 5,
+     "slow_period": 26,
+     "stop_loss_pct": 3.0,
+     "take_profit_pct": 6.0,
+     "allow_short": true,
+     "trail_pct": 1.0,
+     "entry_order": "limit",
+     "pullback": 1,
+     "early_exit": 0,
+     "smart_tp": 1
+    },
+    "label": "DOGE 1時間足 5/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり",
+    "reason": "1%損切り後の反転(sl_recovered)を防ぐためSLを3%に広げ、長期SMA26でノイズを軽減（検証期間も堅調）。",
+    "result": "検証でほかの候補より良かったため候補に採用"
+   },
+   {
+    "params": {
+     "symbol": "ZEC_HL",
+     "interval": "1hour",
+     "fast_period": 5,
+     "slow_period": 20,
+     "stop_loss_pct": 3.0,
+     "take_profit_pct": 6.0,
+     "allow_short": true,
+     "trail_pct": 2.0,
+     "entry_order": "limit",
+     "pullback": 1,
+     "early_exit": 0,
+     "smart_tp": 0
+    },
+    "label": "ZEC 1時間足 5/20 損3.0% 利6.0% 売あり トレール2.0% 指値 押し目あり",
+    "reason": "1%トレールでの連続微損(trail_loss、平均MFE1.18%)を避けるためトレール幅を2%へ拡大し利益を伸ばす。",
+    "result": "検証で上回らなかったため不採用"
+   },
+   {
+    "params": {
+     "symbol": "kPEPE_HL",
+     "interval": "1hour",
+     "fast_period": 9,
+     "slow_period": 26,
+     "stop_loss_pct": 3.0,
+     "take_profit_pct": 6.0,
+     "allow_short": true,
+     "trail_pct": 2.0,
+     "entry_order": "limit",
+     "pullback": 1,
+     "early_exit": 1,
+     "smart_tp": 0
+    },
+    "label": "kPEPE 1時間足 9/26 損3.0% 利6.0% 売あり トレール2.0% 指値 押し目あり 見切りあり",
+    "reason": "スプレッドが広め(0.027%)かつ1%トレールで微損撤退したため、トレール2%・長期SMA26で値幅確保を優先。",
+    "result": "検証でほかの候補より良かったため候補に採用"
+   }
+  ]
+ },
  "current": {
-  "label": "HYPE 1時間足 12/20 損3.0% 利3.0% 売あり トレール2.0% 指値 / LIT 1時間足 5/20 損2.0% 利6.0% 売あり トレール1.0% 指値 押し目あり / ZEC 1時間足 5/20 損3.0% 利4.0% 売あり トレール1.0% 指値 押し目あり / STRK 1時間足 5/40 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり / DOGE 1時間足 5/20 損1.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり / kPEPE 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり / SUI 1時間足 9/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり / XRP 1時間足 5/20 損2.0% 利6.0% 売あり 指値 押し目あり",
+  "label": "HYPE 1時間足 12/20 損3.0% 利3.0% 売あり トレール2.0% 指値 / LIT 1時間足 5/20 損2.0% 利6.0% 売あり トレール1.0% 指値 押し目あり / kPEPE 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり / STRK 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり / DOGE 1時間足 5/20 損1.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり / ZEC 1時間足 5/20 損3.0% 利4.0% 売あり トレール1.0% 指値 押し目あり / XRP 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり / SUI 1時間足 9/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり",
   "portfolio": [
    {
     "symbol": "HYPE_HL",
@@ -128,12 +238,12 @@
     "smart_tp": 0.0
    },
    {
-    "symbol": "ZEC_HL",
+    "symbol": "kPEPE_HL",
     "interval": "1hour",
-    "fast_period": 5,
+    "fast_period": 9,
     "slow_period": 20,
     "stop_loss_pct": 3.0,
-    "take_profit_pct": 4.0,
+    "take_profit_pct": 6.0,
     "allow_short": true,
     "trail_pct": 1.0,
     "entry_order": "limit",
@@ -142,14 +252,14 @@
     "atr_min": 0,
     "confirm": 0,
     "pullback": 1,
-    "early_exit": 0,
+    "early_exit": 1,
     "smart_tp": 0.0
    },
    {
     "symbol": "STRK_HL",
     "interval": "1hour",
-    "fast_period": 5,
-    "slow_period": 40,
+    "fast_period": 12,
+    "slow_period": 26,
     "stop_loss_pct": 3.0,
     "take_profit_pct": 6.0,
     "allow_short": true,
@@ -182,12 +292,12 @@
     "smart_tp": 1
    },
    {
-    "symbol": "kPEPE_HL",
+    "symbol": "ZEC_HL",
     "interval": "1hour",
-    "fast_period": 9,
+    "fast_period": 5,
     "slow_period": 20,
     "stop_loss_pct": 3.0,
-    "take_profit_pct": 6.0,
+    "take_profit_pct": 4.0,
     "allow_short": true,
     "trail_pct": 1.0,
     "entry_order": "limit",
@@ -196,14 +306,14 @@
     "atr_min": 0,
     "confirm": 0,
     "pullback": 1,
-    "early_exit": 1,
+    "early_exit": 0,
     "smart_tp": 0.0
    },
    {
-    "symbol": "SUI_HL",
+    "symbol": "XRP_HL",
     "interval": "1hour",
     "fast_period": 9,
-    "slow_period": 26,
+    "slow_period": 20,
     "stop_loss_pct": 3.0,
     "take_profit_pct": 6.0,
     "allow_short": true,
@@ -215,17 +325,17 @@
     "confirm": 0,
     "pullback": 1,
     "early_exit": 0.0,
-    "smart_tp": 0.0
+    "smart_tp": 1
    },
    {
-    "symbol": "XRP_HL",
+    "symbol": "SUI_HL",
     "interval": "1hour",
-    "fast_period": 5,
-    "slow_period": 20,
-    "stop_loss_pct": 2.0,
+    "fast_period": 9,
+    "slow_period": 26,
+    "stop_loss_pct": 3.0,
     "take_profit_pct": 6.0,
     "allow_short": true,
-    "trail_pct": 0.0,
+    "trail_pct": 1.0,
     "entry_order": "limit",
     "trend_ma": 0,
     "rsi_max": 0,
@@ -248,22 +358,22 @@
     "take_profit_pct": 6.0,
     "allow_short": false,
     "trail_pct": 1.0,
-    "entry_order": "market",
+    "entry_order": "limit",
     "pullback": 0
    },
    "train": {
-    "pnl": 34066,
-    "trades": 21,
-    "win_rate": 52,
-    "max_dd": -13137
+    "pnl": 31186,
+    "trades": 19,
+    "win_rate": 47,
+    "max_dd": -14187
    },
    "test": {
-    "pnl": -27579,
+    "pnl": -26136,
     "trades": 12,
     "win_rate": 25,
-    "max_dd": -27995
+    "max_dd": -26800
    },
-   "label": "BTC 1時間足 12/40 損3.0% 利6.0% 買のみ トレール1.0% 成行"
+   "label": "BTC 1時間足 12/40 損3.0% 利6.0% 買のみ トレール1.0% 指値"
   },
   "ETH_HL": {
    "params": {
@@ -271,27 +381,27 @@
     "interval": "1hour",
     "fast_period": 12,
     "slow_period": 40,
-    "stop_loss_pct": 2.0,
-    "take_profit_pct": 4.0,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 3.0,
     "allow_short": true,
-    "trail_pct": 2.0,
-    "entry_order": "market",
-    "pullback": 1,
-    "smart_tp": 1
+    "trail_pct": 0.0,
+    "entry_order": "limit",
+    "pullback": 0,
+    "early_exit": 1
    },
    "train": {
-    "pnl": 64839,
-    "trades": 67,
-    "win_rate": 45,
-    "max_dd": -19657
+    "pnl": 68309,
+    "trades": 39,
+    "win_rate": 38,
+    "max_dd": -14275
    },
    "test": {
-    "pnl": 51617,
-    "trades": 53,
-    "win_rate": 55,
-    "max_dd": -34759
+    "pnl": 11907,
+    "trades": 18,
+    "win_rate": 28,
+    "max_dd": -17424
    },
-   "label": "ETH 1時間足 12/40 損2.0% 利4.0% 売あり トレール2.0% 成行 押し目あり 早め利確あり"
+   "label": "ETH 1時間足 12/40 損3.0% 利3.0% 売あり 指値 見切りあり"
   },
   "HYPE_HL": {
    "params": {
@@ -303,23 +413,23 @@
     "take_profit_pct": 3.0,
     "allow_short": true,
     "trail_pct": 0.0,
-    "entry_order": "market",
+    "entry_order": "limit",
     "pullback": 0,
     "early_exit": 1
    },
    "train": {
-    "pnl": 95269,
-    "trades": 80,
-    "win_rate": 45,
-    "max_dd": -28502
+    "pnl": 109505,
+    "trades": 79,
+    "win_rate": 47,
+    "max_dd": -23575
    },
    "test": {
-    "pnl": 43145,
-    "trades": 37,
+    "pnl": 46578,
+    "trades": 35,
     "win_rate": 51,
-    "max_dd": -28040
+    "max_dd": -27589
    },
-   "label": "HYPE 1時間足 12/20 損3.0% 利3.0% 売あり 成行 見切りあり"
+   "label": "HYPE 1時間足 12/20 損3.0% 利3.0% 売あり 指値 見切りあり"
   },
   "ZEC_HL": {
    "params": {
@@ -328,7 +438,7 @@
     "fast_period": 5,
     "slow_period": 20,
     "stop_loss_pct": 3.0,
-    "take_profit_pct": 4.0,
+    "take_profit_pct": 6.0,
     "allow_short": true,
     "trail_pct": 1.0,
     "entry_order": "limit",
@@ -336,24 +446,24 @@
     "early_exit": 1
    },
    "train": {
-    "pnl": 145194,
-    "trades": 277,
+    "pnl": 168966,
+    "trades": 278,
     "win_rate": 64,
-    "max_dd": -55713
+    "max_dd": -57191
    },
    "test": {
-    "pnl": 122787,
-    "trades": 158,
-    "win_rate": 63,
-    "max_dd": -81966
+    "pnl": 157744,
+    "trades": 160,
+    "win_rate": 65,
+    "max_dd": -93739
    },
-   "label": "ZEC 1時間足 5/20 損3.0% 利4.0% 売あり トレール1.0% 指値 押し目あり 見切りあり"
+   "label": "ZEC 1時間足 5/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり"
   },
   "SOL_HL": {
    "params": {
     "symbol": "SOL_HL",
     "interval": "1hour",
-    "fast_period": 9,
+    "fast_period": 12,
     "slow_period": 26,
     "stop_loss_pct": 1.0,
     "take_profit_pct": 3.0,
@@ -363,73 +473,18 @@
     "pullback": 0
    },
    "train": {
-    "pnl": 59456,
-    "trades": 74,
-    "win_rate": 38,
-    "max_dd": -39403
-   },
-   "test": {
-    "pnl": 27593,
-    "trades": 21,
+    "pnl": 73567,
+    "trades": 69,
     "win_rate": 43,
-    "max_dd": -12570
-   },
-   "label": "SOL 1時間足 9/26 損1.0% 利3.0% 売あり 指値"
-  },
-  "STRK_HL": {
-   "params": {
-    "symbol": "STRK_HL",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 26,
-    "stop_loss_pct": 3.0,
-    "take_profit_pct": 6.0,
-    "allow_short": true,
-    "trail_pct": 1.0,
-    "entry_order": "limit",
-    "pullback": 1
-   },
-   "train": {
-    "pnl": 219176,
-    "trades": 200,
-    "win_rate": 66,
-    "max_dd": -52601
+    "max_dd": -27822
    },
    "test": {
-    "pnl": 123212,
-    "trades": 81,
-    "win_rate": 67,
-    "max_dd": -43115
+    "pnl": 14557,
+    "trades": 26,
+    "win_rate": 31,
+    "max_dd": -22456
    },
-   "label": "STRK 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり"
-  },
-  "XRP_HL": {
-   "params": {
-    "symbol": "XRP_HL",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 20,
-    "stop_loss_pct": 3.0,
-    "take_profit_pct": 6.0,
-    "allow_short": true,
-    "trail_pct": 1.0,
-    "entry_order": "limit",
-    "pullback": 1,
-    "smart_tp": 1
-   },
-   "train": {
-    "pnl": 109564,
-    "trades": 138,
-    "win_rate": 59,
-    "max_dd": -42993
-   },
-   "test": {
-    "pnl": 74268,
-    "trades": 83,
-    "win_rate": 61,
-    "max_dd": -23053
-   },
-   "label": "XRP 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
+   "label": "SOL 1時間足 12/26 損1.0% 利3.0% 売あり 指値"
   },
   "NEAR_HL": {
    "params": {
@@ -446,18 +501,72 @@
     "smart_tp": 1
    },
    "train": {
-    "pnl": 440940,
-    "trades": 238,
-    "win_rate": 78,
-    "max_dd": -35868
+    "pnl": 435853,
+    "trades": 243,
+    "win_rate": 77,
+    "max_dd": -38486
    },
    "test": {
-    "pnl": 29478,
-    "trades": 119,
-    "win_rate": 61,
-    "max_dd": -68727
+    "pnl": -18177,
+    "trades": 122,
+    "win_rate": 60,
+    "max_dd": -95356
    },
    "label": "NEAR 1時間足 5/40 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
+  },
+  "XRP_HL": {
+   "params": {
+    "symbol": "XRP_HL",
+    "interval": "1hour",
+    "fast_period": 5,
+    "slow_period": 20,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true,
+    "trail_pct": 0.0,
+    "entry_order": "limit",
+    "pullback": 1
+   },
+   "train": {
+    "pnl": 114913,
+    "trades": 102,
+    "win_rate": 35,
+    "max_dd": -55599
+   },
+   "test": {
+    "pnl": 91847,
+    "trades": 59,
+    "win_rate": 37,
+    "max_dd": -54417
+   },
+   "label": "XRP 1時間足 5/20 損3.0% 利6.0% 売あり 指値 押し目あり"
+  },
+  "STRK_HL": {
+   "params": {
+    "symbol": "STRK_HL",
+    "interval": "1hour",
+    "fast_period": 12,
+    "slow_period": 26,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true,
+    "trail_pct": 1.0,
+    "entry_order": "market",
+    "pullback": 1
+   },
+   "train": {
+    "pnl": 200850,
+    "trades": 209,
+    "win_rate": 64,
+    "max_dd": -68420
+   },
+   "test": {
+    "pnl": 131495,
+    "trades": 89,
+    "win_rate": 67,
+    "max_dd": -55680
+   },
+   "label": "STRK 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 成行 押し目あり"
   },
   "XMR_HL": {
    "params": {
@@ -474,74 +583,18 @@
     "early_exit": 1
    },
    "train": {
-    "pnl": 46714,
-    "trades": 23,
-    "win_rate": 43,
-    "max_dd": -14024
+    "pnl": 53851,
+    "trades": 24,
+    "win_rate": 42,
+    "max_dd": -12673
    },
    "test": {
-    "pnl": 11621,
+    "pnl": 10505,
     "trades": 9,
     "win_rate": 56,
-    "max_dd": -10960
+    "max_dd": -11162
    },
    "label": "XMR 1時間足 12/40 損1.0% 利6.0% 買のみ トレール2.0% 指値 見切りあり"
-  },
-  "kPEPE_HL": {
-   "params": {
-    "symbol": "kPEPE_HL",
-    "interval": "1hour",
-    "fast_period": 9,
-    "slow_period": 20,
-    "stop_loss_pct": 3.0,
-    "take_profit_pct": 6.0,
-    "allow_short": true,
-    "trail_pct": 1.0,
-    "entry_order": "limit",
-    "pullback": 1,
-    "smart_tp": 1
-   },
-   "train": {
-    "pnl": 180279,
-    "trades": 187,
-    "win_rate": 63,
-    "max_dd": -45123
-   },
-   "test": {
-    "pnl": 80466,
-    "trades": 94,
-    "win_rate": 71,
-    "max_dd": -34678
-   },
-   "label": "kPEPE 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
-  },
-  "DOGE_HL": {
-   "params": {
-    "symbol": "DOGE_HL",
-    "interval": "1hour",
-    "fast_period": 5,
-    "slow_period": 20,
-    "stop_loss_pct": 1.0,
-    "take_profit_pct": 6.0,
-    "allow_short": true,
-    "trail_pct": 1.0,
-    "entry_order": "limit",
-    "pullback": 1,
-    "smart_tp": 1
-   },
-   "train": {
-    "pnl": 66192,
-    "trades": 204,
-    "win_rate": 45,
-    "max_dd": -43727
-   },
-   "test": {
-    "pnl": 114975,
-    "trades": 129,
-    "win_rate": 50,
-    "max_dd": -33285
-   },
-   "label": "DOGE 1時間足 5/20 損1.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
   },
   "LIT_HL": {
    "params": {
@@ -553,24 +606,139 @@
     "take_profit_pct": 6.0,
     "allow_short": true,
     "trail_pct": 1.0,
+    "entry_order": "market",
+    "pullback": 1,
+    "smart_tp": 1
+   },
+   "train": {
+    "pnl": 330226,
+    "trades": 274,
+    "win_rate": 70,
+    "max_dd": -64208
+   },
+   "test": {
+    "pnl": 209485,
+    "trades": 149,
+    "win_rate": 69,
+    "max_dd": -62378
+   },
+   "label": "LIT 1時間足 5/20 損3.0% 利6.0% 売あり トレール1.0% 成行 押し目あり 早め利確あり"
+  },
+  "kPEPE_HL": {
+   "params": {
+    "symbol": "kPEPE_HL",
+    "interval": "1hour",
+    "fast_period": 9,
+    "slow_period": 26,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true,
+    "trail_pct": 2.0,
+    "entry_order": "limit",
+    "pullback": 1,
+    "early_exit": 1,
+    "smart_tp": 0
+   },
+   "train": {
+    "pnl": 46110,
+    "trades": 157,
+    "win_rate": 43,
+    "max_dd": -90562
+   },
+   "test": {
+    "pnl": 68072,
+    "trades": 79,
+    "win_rate": 54,
+    "max_dd": -40231
+   },
+   "source": "gemini",
+   "label": "kPEPE 1時間足 9/26 損3.0% 利6.0% 売あり トレール2.0% 指値 押し目あり 見切りあり"
+  },
+  "DOGE_HL": {
+   "params": {
+    "symbol": "DOGE_HL",
+    "interval": "1hour",
+    "fast_period": 5,
+    "slow_period": 26,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true,
+    "trail_pct": 1.0,
+    "entry_order": "limit",
+    "pullback": 1,
+    "early_exit": 0,
+    "smart_tp": 1
+   },
+   "train": {
+    "pnl": 44386,
+    "trades": 152,
+    "win_rate": 57,
+    "max_dd": -68303
+   },
+   "test": {
+    "pnl": 103614,
+    "trades": 100,
+    "win_rate": 66,
+    "max_dd": -45208
+   },
+   "source": "gemini",
+   "label": "DOGE 1時間足 5/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
+  },
+  "VVV_HL": {
+   "params": {
+    "symbol": "VVV_HL",
+    "interval": "1hour",
+    "fast_period": 12,
+    "slow_period": 26,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true,
+    "trail_pct": 1.0,
+    "entry_order": "market",
+    "pullback": 1
+   },
+   "train": {
+    "pnl": 261085,
+    "trades": 181,
+    "win_rate": 69,
+    "max_dd": -43994
+   },
+   "test": {
+    "pnl": -36998,
+    "trades": 87,
+    "win_rate": 64,
+    "max_dd": -98875
+   },
+   "label": "VVV 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 成行 押し目あり"
+  },
+  "XPL_HL": {
+   "params": {
+    "symbol": "XPL_HL",
+    "interval": "1hour",
+    "fast_period": 12,
+    "slow_period": 40,
+    "stop_loss_pct": 3.0,
+    "take_profit_pct": 6.0,
+    "allow_short": true,
+    "trail_pct": 1.0,
     "entry_order": "limit",
     "pullback": 1,
     "early_exit": 1,
     "smart_tp": 1
    },
    "train": {
-    "pnl": 317169,
-    "trades": 283,
-    "win_rate": 66,
-    "max_dd": -52866
+    "pnl": 168418,
+    "trades": 163,
+    "win_rate": 67,
+    "max_dd": -28444
    },
    "test": {
-    "pnl": 190895,
-    "trades": 140,
-    "win_rate": 66,
-    "max_dd": -53247
+    "pnl": 20819,
+    "trades": 82,
+    "win_rate": 60,
+    "max_dd": -66469
    },
-   "label": "LIT 1時間足 5/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり 早め利確あり"
+   "label": "XPL 1時間足 12/40 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり 早め利確あり"
   },
   "SUI_HL": {
    "params": {
@@ -587,66 +755,38 @@
     "smart_tp": 1
    },
    "train": {
-    "pnl": 129791,
-    "trades": 213,
-    "win_rate": 62,
-    "max_dd": -38039
+    "pnl": 118096,
+    "trades": 211,
+    "win_rate": 64,
+    "max_dd": -38317
    },
    "test": {
-    "pnl": 87607,
-    "trades": 94,
-    "win_rate": 66,
-    "max_dd": -52470
+    "pnl": 86474,
+    "trades": 96,
+    "win_rate": 67,
+    "max_dd": -56098
    },
    "label": "SUI 1時間足 5/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
-  },
-  "ADA_HL": {
-   "params": {
-    "symbol": "ADA_HL",
-    "interval": "1hour",
-    "fast_period": 12,
-    "slow_period": 40,
-    "stop_loss_pct": 3.0,
-    "take_profit_pct": 6.0,
-    "allow_short": true,
-    "trail_pct": 1.0,
-    "entry_order": "limit",
-    "pullback": 1,
-    "smart_tp": 1
-   },
-   "train": {
-    "pnl": 92035,
-    "trades": 118,
-    "win_rate": 67,
-    "max_dd": -50636
-   },
-   "test": {
-    "pnl": 11919,
-    "trades": 73,
-    "win_rate": 63,
-    "max_dd": -62192
-   },
-   "label": "ADA 1時間足 12/40 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり"
   }
  },
  "adopted": true,
  "new_portfolio": [
   {
-   "symbol": "HYPE_HL",
+   "symbol": "kPEPE_HL",
    "interval": "1hour",
-   "fast_period": 12,
+   "fast_period": 9,
    "slow_period": 20,
    "stop_loss_pct": 3.0,
-   "take_profit_pct": 3.0,
+   "take_profit_pct": 6.0,
    "allow_short": true,
-   "trail_pct": 2.0,
+   "trail_pct": 1.0,
    "entry_order": "limit",
    "trend_ma": 0,
    "rsi_max": 0,
    "atr_min": 0,
    "confirm": 0,
-   "pullback": 0.0,
-   "early_exit": 0.0,
+   "pullback": 1,
+   "early_exit": 1,
    "smart_tp": 0.0
   },
   {
@@ -668,22 +808,17 @@
    "smart_tp": 0.0
   },
   {
-   "symbol": "kPEPE_HL",
+   "symbol": "ZEC_HL",
    "interval": "1hour",
-   "fast_period": 9,
+   "fast_period": 5,
    "slow_period": 20,
    "stop_loss_pct": 3.0,
    "take_profit_pct": 6.0,
    "allow_short": true,
    "trail_pct": 1.0,
    "entry_order": "limit",
-   "trend_ma": 0,
-   "rsi_max": 0,
-   "atr_min": 0,
-   "confirm": 0,
    "pullback": 1,
-   "early_exit": 1,
-   "smart_tp": 0.0
+   "early_exit": 1
   },
   {
    "symbol": "STRK_HL",
@@ -694,7 +829,7 @@
    "take_profit_pct": 6.0,
    "allow_short": true,
    "trail_pct": 1.0,
-   "entry_order": "limit",
+   "entry_order": "market",
    "pullback": 1
   },
   {
@@ -716,28 +851,22 @@
    "smart_tp": 1
   },
   {
-   "symbol": "ZEC_HL",
+   "symbol": "XRP_HL",
    "interval": "1hour",
    "fast_period": 5,
    "slow_period": 20,
    "stop_loss_pct": 3.0,
-   "take_profit_pct": 4.0,
+   "take_profit_pct": 6.0,
    "allow_short": true,
-   "trail_pct": 1.0,
+   "trail_pct": 0.0,
    "entry_order": "limit",
-   "trend_ma": 0,
-   "rsi_max": 0,
-   "atr_min": 0,
-   "confirm": 0,
-   "pullback": 1,
-   "early_exit": 0,
-   "smart_tp": 0.0
+   "pullback": 1
   },
   {
-   "symbol": "XRP_HL",
+   "symbol": "SUI_HL",
    "interval": "1hour",
-   "fast_period": 9,
-   "slow_period": 20,
+   "fast_period": 5,
+   "slow_period": 26,
    "stop_loss_pct": 3.0,
    "take_profit_pct": 6.0,
    "allow_short": true,
@@ -747,32 +876,32 @@
    "smart_tp": 1
   },
   {
-   "symbol": "SUI_HL",
+   "symbol": "HYPE_HL",
    "interval": "1hour",
-   "fast_period": 9,
-   "slow_period": 26,
+   "fast_period": 12,
+   "slow_period": 20,
    "stop_loss_pct": 3.0,
-   "take_profit_pct": 6.0,
+   "take_profit_pct": 3.0,
    "allow_short": true,
-   "trail_pct": 1.0,
+   "trail_pct": 2.0,
    "entry_order": "limit",
    "trend_ma": 0,
    "rsi_max": 0,
    "atr_min": 0,
    "confirm": 0,
-   "pullback": 1,
+   "pullback": 0.0,
    "early_exit": 0.0,
    "smart_tp": 0.0
   }
  ],
  "portfolio_labels": [
-  "HYPE 1時間足 12/20 損3.0% 利3.0% 売あり トレール2.0% 指値",
-  "LIT 1時間足 5/20 損2.0% 利6.0% 売あり トレール1.0% 指値 押し目あり",
   "kPEPE 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり",
-  "STRK 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり",
+  "LIT 1時間足 5/20 損2.0% 利6.0% 売あり トレール1.0% 指値 押し目あり",
+  "ZEC 1時間足 5/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 見切りあり",
+  "STRK 1時間足 12/26 損3.0% 利6.0% 売あり トレール1.0% 成行 押し目あり",
   "DOGE 1時間足 5/20 損1.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり",
-  "ZEC 1時間足 5/20 損3.0% 利4.0% 売あり トレール1.0% 指値 押し目あり",
-  "XRP 1時間足 9/20 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり",
-  "SUI 1時間足 9/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり"
+  "XRP 1時間足 5/20 損3.0% 利6.0% 売あり 指値 押し目あり",
+  "SUI 1時間足 5/26 損3.0% 利6.0% 売あり トレール1.0% 指値 押し目あり 早め利確あり",
+  "HYPE 1時間足 12/20 損3.0% 利3.0% 売あり トレール2.0% 指値"
  ]
 }
