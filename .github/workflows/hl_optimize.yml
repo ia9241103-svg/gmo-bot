@@ -21,6 +21,7 @@ jobs:
       - name: 出来高の多い銘柄×過去90日で設定を検証・選択
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 hl_bot.py optimize
       - name: 結果を保存
         run: |

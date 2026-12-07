@@ -12,7 +12,7 @@ import os
 import sys
 from datetime import datetime
 
-from gmo_fx_bot import GmoClient, HERE, JST, STRAT_KEYS, load_config, log, notify, portfolio, run_once
+from gmo_fx_bot import GEMINI_MODEL, GmoClient, HERE, JST, STRAT_KEYS, gemini_call, load_config, log, notify, portfolio, run_once
 from hl_client import HlClient, TAKER_FEE_PCT
 
 CFG_PATH = os.path.join(HERE, "config_hl.json")
@@ -106,6 +106,69 @@ def optimize():
             p, tr, te = max(cands, key=lambda x: O.score(x[2]))
             per_symbol[sym] = {"params": p, "train": tr, "test": te}
 
+    # --- Hydrogen（Gemini）の意見と改善案。案は同じ検証にかけ、ほかの候補より良い時だけ採用する
+    gem = None
+    usable = sorted({sym for sym, _ in data})
+    try:
+        lp = os.path.join(HERE, cfg["log_csv"])
+        summary = {
+            "virtual_live": O.analyze_live(cfg),
+            "recent_trades": list(csv.DictReader(open(lp, encoding="utf-8")))[-30:] if os.path.exists(lp) else [],
+            "current_portfolio": current_pf,
+            "cost_pct_round_trip": {k: round(v, 3) for k, v in spreads.items()},
+            "best_per_symbol": {k: {"params": v["params"], "train": v["train"], "test": v["test"]} for k, v in per_symbol.items()},
+            "notional_jpy_per_trade": notional,
+            "funding_and_oi": {f"{n}_HL": {k: der.get(n, {}).get(k) for k in ("funding", "openInterest", "dayNtlVlm", "premium")}
+                               for n in (x.split("_")[0] for x in usable)},
+            "allowed": {**{k: v for k, v in O.PARAMS.items()}, "symbol": usable},
+        }
+        gem = gemini_call(
+            "あなたは暗号資産の自動売買ボットの分析担当です。以下はHyperliquid（無期限先物）で仮想取引している"
+            "移動平均クロス戦略の、仮想取引の成績と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。"
+            "価格と損益は円に換算しています。資金調達率・建玉・24時間の売買代金も付けます。\n"
+            "1) 成績の良い点・悪い点・リスクを日本語で300字以内でまとめてください。\n"
+            "2) 改善案を最大3つ、allowed に書かれた値の中から設定を選んで提案してください。"
+            "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
+            "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_HL\", \"interval\": \"1hour\", "
+            "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
+            "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"reason\": \"...\"}]}\n\n"
+            + json.dumps(summary, ensure_ascii=False), timeout=120)
+    except Exception as ex:
+        print(f"Hydrogenの分析は失敗（続行）: {ex!r}", flush=True)
+    if gem:
+        checked = []
+        for raw in (gem.get("proposals") or [])[:3]:
+            try:
+                sym = raw["symbol"] if str(raw["symbol"]).endswith("_HL") else str(raw["symbol"]).split("_")[0] + "_HL"
+                q = {"symbol": sym,
+                     "interval": raw["interval"] if raw.get("interval") in O.PARAMS["interval"] else "1hour",
+                     "fast_period": int(O.snap(raw["fast_period"], O.PARAMS["fast_period"])),
+                     "slow_period": int(O.snap(raw["slow_period"], O.PARAMS["slow_period"])),
+                     "stop_loss_pct": O.snap(raw["stop_loss_pct"], O.PARAMS["stop_loss_pct"]),
+                     "take_profit_pct": O.snap(raw["take_profit_pct"], O.PARAMS["take_profit_pct"]),
+                     "allow_short": bool(raw.get("allow_short", True)),
+                     "trail_pct": O.snap(raw.get("trail_pct", 0), O.PARAMS["trail_pct"]),
+                     "entry_order": raw.get("entry_order") if raw.get("entry_order") in ("limit", "market") else "limit"}
+            except Exception:
+                q = None
+            if not q or sym not in usable or q["fast_period"] >= q["slow_period"] or q["take_profit_pct"] < q["stop_loss_pct"]:
+                checked.append({"raw": raw, "result": "検証できない値のため除外"})
+                continue
+            r = test_of(q)
+            if not r:
+                continue
+            tr, te = r
+            better = sym not in per_symbol or O.score(te) > O.score(per_symbol[sym]["test"])
+            ok = better and te["pnl"] > 0 and tr["trades"] >= O.MIN_TRADES
+            if ok:
+                per_symbol[sym] = {"params": q, "train": tr, "test": te, "source": "gemini"}
+            checked.append({"params": q, "label": label(q), "reason": raw.get("reason", ""),
+                            "result": "検証でほかの候補より良かったため候補に採用" if ok else "検証で上回らなかったため不採用"})
+        gem["checked"] = checked
+        print(f"Hydrogen: {gem.get('comment', '')}", flush=True)
+        for c in checked:
+            print("  案:", c.get("label", c.get("raw")), "→", c["result"], flush=True)
+
     sp = os.path.join(HERE, cfg.get("state_file", "state_hl.json"))
     state = json.load(open(sp, encoding="utf-8")) if os.path.exists(sp) else {}
     holding = {k for k, v in state.get("bots", {}).items() if v.get("position") or v.get("pending")}
@@ -142,6 +205,7 @@ def optimize():
         "usdjpy": round(client.rate(), 3), "candidates": symbols,
         "spreads": {k: round(v, 3) for k, v in spreads.items()}, "holding": sorted(holding),
         "tested": tested, "live": live, "notes": notes,
+        "gemini": ({"model": GEMINI_MODEL, "comment": gem.get("comment", ""), "checked": gem.get("checked", [])} if gem else None),
         "current": {"label": " / ".join(map(label, current_pf)), "portfolio": current_pf},
         "per_symbol": {k: {**v, "label": label(v["params"])} for k, v in per_symbol.items()},
         "adopted": changed, "new_portfolio": new_pf if changed else None,
@@ -165,6 +229,8 @@ def optimize():
                 w.writerow(["date", "before", "after", "test_before", "test_after", "live7_pnl"])
             w.writerow([report["run_at"], " / ".join(map(label, current_pf)), " / ".join(map(label, new_pf)), "", "", l7["pnl"]])
         msg = "🔧 Hyperliquid版: 銘柄と設定を見直しました\n" + "\n".join("・" + label(p) for p in new_pf)
+        if any(per_symbol.get(p["symbol"], {}).get("source") == "gemini" and per_symbol[p["symbol"]]["params"] == p for p in new_pf):
+            msg += "\n（Hydrogenの提案を採用）"
     else:
         msg = "🔍 Hyperliquid版: 今の組み合わせを維持\n" + "\n".join("・" + label(p) for p in current_pf)
     msg += f"\n仮想取引 直近7日 {l7['pnl']:+,}円（{l7['trades']}回）"
