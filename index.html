@@ -383,12 +383,12 @@ function render(D) {
 
   /* チャート */
   window._cd = { D, pos, sl, tp, price, C };
-if (!window._chart) window._chart = { tf: "15m", n: { "1s": 90, "1m": 90, "5m": 90, "15m": 80, "1h": 72, "4h": 60, "1d": 60, "1M": 60 }, off: 0, cross: null };
+if (!window._chart) window._chart = { tf: "15m", n: { "1s": 50, "1m": 48, "5m": 48, "15m": 48, "1h": 48, "4h": 48, "1d": 48, "1M": 48 }, off: 0, cross: null };
 if (!window._chartBound) { window._chartBound = true;
   const CH = window._chart, cv = document.getElementById("gc"), wrap = document.getElementById("gwrap"), ctx = cv.getContext("2d");
   const TFS = [["1s", "1秒", "1sec", 1e3], ["1m", "1分", "1min", 6e4], ["5m", "5分", "5min", 3e5], ["15m", "15分", "15min", 9e5], ["1h", "1時間", "1hour", 36e5], ["4h", "4時間", "4hour", 144e5], ["1d", "日足", "1day", 864e5], ["1M", "月足", "1month", 2592e6]];
   const TFM = Object.fromEntries(TFS.map(t => [t[0], t]));
-  const COL = { bg: "#0b0c0f", grid: "#16181c", grid2: "#1d2025", axis: "#6f747d", up: "#e5525c", dn: "#4a90d9", upV: "rgba(229,82,92,.38)", dnV: "rgba(74,144,217,.38)", f: "#e3c27a", s: "#8fa3bf", cur: "#c9a55a", ink: "#ece7dc", cross: "#7c7f86", tagBg: "#2b2d32" };
+  const COL = { bg: "#0b0c0f", grid: "#16181c", grid2: "#1d2025", axis: "#6f747d", up: "#ff4b55", dn: "#3d8bff", upV: "rgba(255,75,85,.35)", dnV: "rgba(61,139,255,.35)", f: "#e3c27a", s: "#8fa3bf", cur: "#c9a55a", ink: "#ece7dc", cross: "#7c7f86", tagBg: "#2b2d32" };
   const PR = 74, PB = 22, PT = 10;
   const F_ = "12px Inter,'Noto Sans JP',sans-serif", FB = "600 12px Inter,'Noto Sans JP',sans-serif";
   const pf = v => window._pxf(v);
@@ -464,7 +464,7 @@ if (!window._chartBound) { window._chartBound = true;
       ctx.fillStyle = COL.axis; ctx.fillText("出来高", W - PR + 8, PH + 4 + VH / 2); }
 
     /* ローソク足 */
-    const bw = Math.max(1, Math.min(cw * .72, 14));
+    const bw = Math.max(3, Math.min(cw * .7, 22));  /* 楽天証券のように太めの実体 */
     cs.forEach((c, i) => { const up = c[4] >= c[1], x = X(i); ctx.strokeStyle = ctx.fillStyle = up ? COL.up : COL.dn; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(crisp(x), Math.round(Y(c[2]))); ctx.lineTo(crisp(x), Math.round(Y(c[3]))); ctx.stroke();
       const t = Y(Math.max(c[1], c[4])), b = Y(Math.min(c[1], c[4])); ctx.fillRect(Math.round(x - bw / 2), Math.round(t), Math.max(1, Math.round(bw)), Math.max(1, Math.round(b - t))); });
