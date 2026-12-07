@@ -6,7 +6,7 @@
   "max_coins": 8,
   "max_same_side": 3,
   "daily_max_loss_jpy": 30000,
-  "storm_mode": false,
+  "storm_mode": true,
   "gemini_filter": "off",
   "entry_order": "limit",
   "interval": "1hour",

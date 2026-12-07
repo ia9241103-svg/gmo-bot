@@ -148,7 +148,7 @@
   },
   "max_coins": 8,
   "max_same_side": 3,
-  "storm_mode": false,
+  "storm_mode": true,
   "pullback": 1,
   "trend_ma": 0,
   "rsi_max": 0,
