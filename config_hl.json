@@ -17,8 +17,68 @@
   "readme": false,
   "notify_title": "Hyperliquid Bot",
   "portfolio": [
-    {"symbol": "BTC_HL", "interval": "1hour", "fast_period": 5, "slow_period": 26, "stop_loss_pct": 1.0, "take_profit_pct": 2.0, "allow_short": true, "trail_pct": 0.0, "entry_order": "limit"},
-    {"symbol": "ETH_HL", "interval": "1hour", "fast_period": 9, "slow_period": 26, "stop_loss_pct": 2.0, "take_profit_pct": 4.0, "allow_short": true, "trail_pct": 0.0, "entry_order": "limit"},
-    {"symbol": "SOL_HL", "interval": "1hour", "fast_period": 9, "slow_period": 26, "stop_loss_pct": 1.0, "take_profit_pct": 3.0, "allow_short": true, "trail_pct": 0.0, "entry_order": "limit"}
+    {
+      "symbol": "HYPE_HL",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 20,
+      "stop_loss_pct": 3.0,
+      "take_profit_pct": 3.0,
+      "allow_short": true,
+      "trail_pct": 2.0,
+      "entry_order": "limit"
+    },
+    {
+      "symbol": "STRK_HL",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 26,
+      "stop_loss_pct": 1.0,
+      "take_profit_pct": 6.0,
+      "allow_short": false,
+      "trail_pct": 1.0,
+      "entry_order": "limit"
+    },
+    {
+      "symbol": "SOL_HL",
+      "interval": "1hour",
+      "fast_period": 9,
+      "slow_period": 26,
+      "stop_loss_pct": 1.0,
+      "take_profit_pct": 3.0,
+      "allow_short": true,
+      "trail_pct": 0.0,
+      "entry_order": "limit",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
+    },
+    {
+      "symbol": "kPEPE_HL",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 26,
+      "stop_loss_pct": 2.0,
+      "take_profit_pct": 6.0,
+      "allow_short": true,
+      "trail_pct": 0.0,
+      "entry_order": "market"
+    },
+    {
+      "symbol": "ETH_HL",
+      "interval": "1hour",
+      "fast_period": 9,
+      "slow_period": 26,
+      "stop_loss_pct": 2.0,
+      "take_profit_pct": 4.0,
+      "allow_short": true,
+      "trail_pct": 0.0,
+      "entry_order": "limit",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
+    }
   ]
 }
