@@ -69,5 +69,29 @@
 "code": "trail_loss",
 "text": "トレーリングの損切りに掛かって決済（最大+1.09%）",
 "after": null
+},
+{
+"time": "2026-12-07T22:01:13+09:00",
+"close_ms": 1796648473310,
+"symbol": "HYPE_HL",
+"side": "SELL",
+"entry_reason": "",
+"entry": 9803.1,
+"exit": 9742.128607124952,
+"reason": "トレーリング決済",
+"pnl": 1597,
+"hold_min": null,
+"interval": "1hour",
+"mfe_pct": 2.884,
+"mae_pct": 0.894,
+"exit_pct": 0.622,
+"tp_pct": 3.0,
+"sl_pct": 3.0,
+"trail_pct": 2.0,
+"pullback": 0,
+"hold_cost": 269,
+"code": "trail_win",
+"text": "トレーリングで利益を守って決済（最大+2.88%のうち+0.62%を確保）",
+"after": null
 }
 ]
