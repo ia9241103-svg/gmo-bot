@@ -42,6 +42,8 @@ PARAMS = {
     "entry_order": ["limit", "market"],
     "pullback": [0, 1],   # 1: トレンド中に短期線まで戻ったら、その向きで入る（押し目・戻り）
 }
+EARLY_BARS = 3            # 見切り: 入ってからこの本数たっても伸びない時に判断
+EARLY_FAV = 0.3           # 見切り: 含み益が利確幅のこの割合に届いていなければ
 LIMIT_WAIT_HOURS = 2      # 指値を待つ時間（ボットの limit_wait_runs × 約1時間）
 LIMIT_AWAY_PCT = 0.7
 INTERVAL_H = {"15min": 0.25, "1hour": 1.0}
@@ -133,6 +135,11 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
                 pos = None
             else:
                 pos["peak"] = max(pos["peak"], h) if sgn == 1 else min(pos["peak"], l)
+                if p.get("early_exit") and i - pos["i"] >= EARLY_BARS and F[i] is not None:
+                    fav = (pos["peak"] / pos["price"] - 1) * 100 * sgn
+                    if fav < EARLY_FAV * p["take_profit_pct"] and (cl < F[i] if sgn == 1 else cl > F[i]):
+                        exit_(cl, i - pos["i"])   # 思った方向に進まないので見切る
+                        pos = None
         sig = None
         j = i - 1 if p.get("confirm") else i   # confirm: 1本前のクロスを、今も同じ向きなら採用
         if j >= 1 and F[j - 1] is not None and S[j - 1] is not None:
@@ -174,6 +181,20 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
     wins = sum(1 for x in pnls if x > 0)
     return {"pnl": round(sum(pnls)), "trades": len(pnls),
             "win_rate": round(wins / len(pnls) * 100) if pnls else 0, "max_dd": round(mdd)}
+
+
+def add_variants(res, sym, data, spreads, notional, top=9):
+    """学習で上位の設定に「見切りあり」版も作って試す（全部の組み合わせを倍にすると時間がかかるため）"""
+    extra = []
+    for _, p, tr in res[:top]:
+        if p.get("early_exit"):
+            continue
+        q = {**p, "early_exit": 1}
+        c = data[(sym, q["interval"])]
+        t2 = simulate(c, q, notional, spreads[sym], 0, split_index(c))
+        if t2["trades"] >= MIN_TRADES:
+            extra.append((score(t2), q, t2))
+    return sorted(res + extra, key=lambda x: x[0], reverse=True), len(extra)
 
 
 def score(r):
@@ -239,7 +260,8 @@ def normalize(p, usable):
              "allow_short": bool(p.get("allow_short", True)),
              "trail_pct": snap(p.get("trail_pct", 0), PARAMS["trail_pct"]),
              "entry_order": p.get("entry_order") if p.get("entry_order") in ("limit", "market") else "limit",
-             "pullback": 1 if p.get("pullback") else 0}
+             "pullback": 1 if p.get("pullback") else 0,
+             "early_exit": 1 if p.get("early_exit") else 0}
         q.update({k: v for k, v in (load_config().get("rule_filters", {}).get(q["symbol"], {})).items()})
     except Exception:
         return None
@@ -261,7 +283,7 @@ def ask_gemini(summary):
         "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
         "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_JPY\", \"interval\": \"1hour\", "
         "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
-        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"reason\": \"...\"}]}\n\n"
+        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"early_exit\": 0, \"reason\": \"...\"}]}\n\n"
         + json.dumps(summary, ensure_ascii=False))
     res = _gemini_req(f"/models/{model}:generateContent", {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -333,7 +355,8 @@ def label(p):
             f"{'売あり' if p['allow_short'] else '買のみ'}"
             + (f" トレール{p['trail_pct']}%" if p.get("trail_pct") else "")
             + (" 成行" if p.get("entry_order") == "market" else " 指値")
-            + (" 押し目あり" if p.get("pullback") else ""))
+            + (" 押し目あり" if p.get("pullback") else "")
+            + (" 見切りあり" if p.get("early_exit") else ""))
 
 
 def main():
@@ -407,6 +430,8 @@ def main():
             if tr["trades"] >= MIN_TRADES:
                 res.append((score(tr), p, tr))
         res.sort(key=lambda x: x[0], reverse=True)
+        res, n_extra = add_variants(res, sym, data, spreads, notional)
+        tested += n_extra
         cands = [(p, tr, test_of(p)[1]) for _, p, tr in res[:TOP_CHECK]]
         if cands:
             p, tr, te = max(cands, key=lambda x: score(x[2]))

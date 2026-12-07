@@ -121,5 +121,6 @@
       "confirm": 0,
       "pullback": 0.0
     }
-  ]
+  ],
+  "reviews_file": "reviews_hl.json"
 }

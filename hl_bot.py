@@ -101,6 +101,8 @@ def optimize():
             if tr["trades"] >= O.MIN_TRADES:
                 res.append((O.score(tr), p, tr))
         res.sort(key=lambda x: x[0], reverse=True)
+        res, n_extra = O.add_variants(res, sym, data, spreads, notional)
+        tested += n_extra
         cands = [(p, tr, test_of(p)[1]) for _, p, tr in res[:O.TOP_CHECK]]
         if cands:
             p, tr, te = max(cands, key=lambda x: O.score(x[2]))
@@ -131,7 +133,7 @@ def optimize():
             "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
             "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_HL\", \"interval\": \"1hour\", "
             "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
-            "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"reason\": \"...\"}]}\n\n"
+            "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"early_exit\": 0, \"reason\": \"...\"}]}\n\n"
             + json.dumps(summary, ensure_ascii=False), timeout=120)
     except Exception as ex:
         print(f"Hydrogenの分析は失敗（続行）: {ex!r}", flush=True)
@@ -149,7 +151,8 @@ def optimize():
                      "allow_short": bool(raw.get("allow_short", True)),
                      "trail_pct": O.snap(raw.get("trail_pct", 0), O.PARAMS["trail_pct"]),
                      "entry_order": raw.get("entry_order") if raw.get("entry_order") in ("limit", "market") else "limit",
-                     "pullback": 1 if raw.get("pullback") else 0}
+                     "pullback": 1 if raw.get("pullback") else 0,
+                     "early_exit": 1 if raw.get("early_exit") else 0}
             except Exception:
                 q = None
             if not q or sym not in usable or q["fast_period"] >= q["slow_period"] or q["take_profit_pct"] < q["stop_loss_pct"]:

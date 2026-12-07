@@ -339,11 +339,138 @@ def sl_tp_prices(pos, cfg):
 
 
 def update_peak(pos, hi, lo):
-    """ポジションを持ってから一番有利だった価格を記録"""
+    """ポジションを持ってから一番有利だった価格（peak）と一番不利だった価格（worst）を記録"""
     if pos["side"] == "BUY":
         pos["peak"] = max(pos.get("peak") or pos["price"], hi)
     else:
         pos["peak"] = min(pos.get("peak") or pos["price"], lo)
+    update_worst(pos, hi, lo)
+
+
+def update_worst(pos, hi, lo):
+    if pos["side"] == "BUY":
+        pos["worst"] = min(pos.get("worst") or pos["price"], lo)
+    else:
+        pos["worst"] = max(pos.get("worst") or pos["price"], hi)
+
+
+# ----------------------------------------------------------------------------
+# 決済ごとの振り返り（ボット独自の分析。Geminiは使わない）
+# ----------------------------------------------------------------------------
+REVIEW_KEEP = 400
+BAR_MIN = {"1min": 1, "5min": 5, "15min": 15, "30min": 30, "1hour": 60, "4hour": 240}
+
+
+def reviews_path(cfg):
+    return os.path.join(HERE, cfg.get("reviews_file", "reviews.json"))
+
+
+def load_reviews(cfg):
+    try:
+        return json.load(open(reviews_path(cfg), encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def save_reviews(cfg, rs):
+    with open(reviews_path(cfg), "w", encoding="utf-8") as f:
+        json.dump(rs[-REVIEW_KEEP:], f, ensure_ascii=False, indent=0)
+
+
+def review_trade(cfg, p, exit_price, reason, pnl):
+    """1回の取引を振り返る。持っている間の最大含み益・含み損と出口の理由から、何が良く何が悪かったかを判定"""
+    buy = p["side"] == "BUY"
+    e = p["price"]
+    d = 1 if buy else -1
+    move = lambda x: ((x or e) / e - 1) * 100 * d          # 有利な方向をプラスにした％
+    exit_mv = move(exit_price)
+    fav = max(0.0, move(p.get("peak")), exit_mv)            # 最大の含み益（％）
+    adv = max(0.0, -move(p.get("worst")), -exit_mv)         # 最大の含み損（％）
+    tp, sl = float(cfg["take_profit_pct"]), float(cfg["stop_loss_pct"])
+    now = datetime.now(JST)
+    hold = (time.time() * 1000 - p["opened_ms"]) / 60000 if p.get("opened_ms") else None
+    bar = BAR_MIN.get(cfg.get("interval"), 60)
+    if reason.startswith("損切り"):
+        if fav >= 0.7 * tp:
+            code, text = "near_tp", f"一時は利確ラインの{min(fav / tp, 1) * 10:.0f}割（+{fav:.2f}%）まで行ってから損切り → 利確が遠いか、トレーリング向き"
+        elif fav < 0.25 * sl and (hold is None or hold <= 3 * bar):
+            code, text = "fake", f"入ってすぐ逆に動いて損切り（含み益は最大+{fav:.2f}%）→ だまし。入るのが早かった可能性"
+        else:
+            code, text = "loss_normal", f"途中で+{fav:.2f}%まで行ったが伸びきらず損切り。想定の範囲内の負け"
+    elif reason.startswith("トレーリング"):
+        if pnl > 0:
+            code, text = "trail_win", f"トレーリングで利益を守って決済（最大+{fav:.2f}%のうち+{exit_mv:.2f}%を確保）"
+        else:
+            code, text = "trail_loss", f"トレーリングの損切りに掛かって決済（最大+{fav:.2f}%）"
+    elif reason.startswith("利確"):
+        code, text = "tp", f"利確（途中の最大含み損は-{adv:.2f}%。損切りまでの余裕は{max(0, sl - adv):.2f}%）"
+    elif reason.startswith("見切り"):
+        code, text = "cut", f"思った方向に進まず{(hold or 0) / 60:.1f}時間で見切り（最大+{fav:.2f}%・決済時{exit_mv:+.2f}%）"
+    elif reason.startswith("逆"):
+        if fav >= 0.5 * tp and exit_mv < fav * 0.4:
+            code, text = "gave_back", f"最大+{fav:.2f}%の含み益があったが、逆のサインまで持って{exit_mv:+.2f}%に → 利確・トレーリングを早めた方が良い可能性"
+        else:
+            code, text = "reverse", f"逆のサインで決済（最大+{fav:.2f}% / 最大-{adv:.2f}%）"
+    else:
+        code, text = "manual", f"手動などで決済（最大+{fav:.2f}% / 最大-{adv:.2f}%）"
+    return {"time": now.isoformat(timespec="seconds"), "close_ms": int(time.time() * 1000), "symbol": cfg["symbol"],
+            "side": p["side"], "entry_reason": p.get("why", ""), "entry": e, "exit": exit_price, "reason": reason,
+            "pnl": round(pnl), "hold_min": round(hold) if hold is not None else None, "interval": cfg.get("interval"),
+            "mfe_pct": round(fav, 3), "mae_pct": round(adv, 3), "exit_pct": round(exit_mv, 3),
+            "tp_pct": tp, "sl_pct": sl, "trail_pct": cfg.get("trail_pct") or 0, "pullback": cfg.get("pullback") or 0,
+            "code": code, "text": text, "after": None}
+
+
+def follow_up_reviews(cfg, bots, hours=3):
+    """決済から数時間たった取引を、その後の値動きで答え合わせする"""
+    rs = load_reviews(cfg)
+    if not rs:
+        return
+    now_ms = time.time() * 1000
+    by_sym = {b.cfg["symbol"]: b for b in bots}
+    changed = False
+    for r in rs:
+        if r.get("after") is not None or now_ms - r["close_ms"] < hours * 36e5:
+            continue
+        if now_ms - r["close_ms"] > 48 * 36e5:
+            r["after"] = {"code": "na", "text": "答え合わせできず"}
+            changed = True
+            continue
+        b = by_sym.get(r["symbol"])
+        cs = [c for c in (getattr(b, "last_candles", None) or [])] if b else []
+        span = INTERVAL_MS.get(b.cfg["interval"], 3_600_000) if b else 3_600_000
+        after = [c for c in cs if int(c["openTime"]) >= r["close_ms"] - span and int(c["openTime"]) < r["close_ms"] + hours * 36e5]
+        if not cs or int(cs[-1]["openTime"]) + span < r["close_ms"] + hours * 36e5 or not after:
+            continue   # まだ足が揃っていない
+        buy = r["side"] == "BUY"
+        hi, lo = max(float(c["high"]) for c in after), min(float(c["low"]) for c in after)
+        best = ((hi / r["exit"] - 1) if buy else (1 - lo / r["exit"])) * 100      # 決済後、元の向きにさらに進んだ幅
+        tp_px = r["entry"] * (1 + (1 if buy else -1) * r["tp_pct"] / 100)
+        reached_tp = (hi >= tp_px) if buy else (lo <= tp_px)
+        back_entry = (hi >= r["entry"]) if buy else (lo <= r["entry"])
+        if r["code"] in ("tp", "trail_win") and best >= 0.8 * r["tp_pct"]:
+            a = {"code": "tp_early", "text": f"決済後{hours}時間でさらに+{best:.2f}%伸びた → 利確が近い／トレーリング向き"}
+        elif r["reason"].startswith("損切り") and reached_tp:
+            a = {"code": "sl_tight", "text": f"損切り後{hours}時間以内に反転して利確ラインまで届いた → 損切りが近すぎた可能性"}
+        elif r["code"] == "cut":
+            worst_after = ((1 - lo / r["entry"]) if buy else (hi / r["entry"] - 1)) * 100
+            if reached_tp:
+                a = {"code": "cut_early", "text": f"見切った後{hours}時間以内に利確ラインまで届いた → 見切りが早すぎた"}
+            elif worst_after >= r["sl_pct"]:
+                a = {"code": "cut_saved", "text": f"見切った後に損切りラインまで下がった → 見切りで損を小さくできた"}
+            else:
+                a = {"code": "ok", "text": f"見切った後{hours}時間は大きな動きなし（妥当）"}
+        elif r["reason"].startswith("損切り") and back_entry:
+            a = {"code": "sl_recovered", "text": f"損切り後{hours}時間以内に建値まで戻った（ノイズで切られた可能性）"}
+        else:
+            a = {"code": "ok", "text": f"決済後{hours}時間の値動きから見ても妥当な決済（さらに進んだ幅 {best:+.2f}%）"}
+        a["best_after_pct"] = round(best, 3)
+        r["after"] = a
+        changed = True
+        if a["code"] in ("tp_early", "sl_tight"):
+            notify(cfg, f"🔎 答え合わせ {r['symbol'].replace('_JPY', '')}（{r['time'][5:16].replace('T', ' ')}の{r['reason']}）\n{a['text']}")
+    if changed:
+        save_reviews(cfg, rs)
 
 
 # ----------------------------------------------------------------------------
@@ -557,8 +684,10 @@ class Bot:
             log("⚠ 買いと売りの建玉が混在しています。手動で整理してください。")
         old = self.position
         self.position = {"side": side, "size": size, "price": avg}
-        if old and old.get("side") == side and old.get("peak"):
-            self.position["peak"] = old["peak"]
+        if old and old.get("side") == side:
+            for k in ("peak", "worst", "opened_ms", "why"):
+                if old.get(k) is not None:
+                    self.position[k] = old[k]
 
     def rule(self):
         """銘柄ごとの最小数量・刻み・呼値"""
@@ -616,9 +745,22 @@ class Bot:
         self.day_pnl += pnl
         self.total_pnl += pnl
         log(f"取引所の逆指値で決済されました @ 約{sl:,.0f} 損益(概算) {pnl:+,.0f}円")
+        self.add_review(prev, sl, "損切り(取引所)", pnl)
         notify(self.cfg, f"[LIVE] {self.cfg['symbol'].replace('_JPY', '')} 損切り（取引所の逆指値）@ 約{px(sl)}円 損益 {pnl:+,.0f}円")
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", prev["side"], prev["size"],
                                round(sl), round(pnl), "損切り(取引所)"])
+
+    def add_review(self, p, price, reason, pnl):
+        try:
+            rv = review_trade(self.cfg, p, price, reason, pnl)
+            rs = load_reviews(self.cfg)
+            rs.append(rv)
+            save_reviews(self.cfg, rs)
+            log(f"{self.cfg['symbol']} 振り返り: {rv['text']}")
+            return rv
+        except Exception as ex:
+            log(f"振り返りの記録に失敗（続行）: {ex!r}")
+            return None
 
     # --- 売買 ---
     def limit_price(self, side, fallback):
@@ -669,7 +811,8 @@ class Bot:
                 return
             price, size = self.position["price"], self.position["size"]
             self.ensure_stop()
-        self.position["peak"] = self.position["price"]
+        self.position.update({"peak": self.position["price"], "worst": self.position["price"],
+                              "opened_ms": int(time.time() * 1000), "why": reason + "・指値"})
         self.last_check_ms = int(time.time() * 1000)
         sym = self.cfg["symbol"].replace("_JPY", "")
         log(f"{sym} 約定 {side} {size} @ {px(price)}（{reason}・指値）")
@@ -761,7 +904,8 @@ class Bot:
             price = self.market_fill(side, size, price)
             self.position = {"side": side, "size": size, "price": price}
         if self.position:
-            self.position["peak"] = self.position["price"]
+            self.position.update({"peak": self.position["price"], "worst": self.position["price"],
+                                  "opened_ms": int(time.time() * 1000), "why": reason})
         self.last_check_ms = int(time.time() * 1000)
         sym = self.cfg["symbol"].replace("_JPY", "")
         log(f"{sym} 新規 {side} {size} @ {px(price)}（{reason}）")
@@ -789,7 +933,9 @@ class Bot:
         self.total_pnl += pnl
         sym = self.cfg["symbol"].replace("_JPY", "")
         log(f"{sym} 決済 {p['side']} {p['size']} @ {px(price)} 損益(概算) {pnl:+,.0f}円（{reason}）")
-        notify(self.cfg, f"[{self.mode}] {sym} 決済 @ {px(price)}円 損益 {pnl:+,.0f}円（{reason}）\n本日合計 {self.day_total():+,.0f}円")
+        rv = self.add_review(p, price, reason, pnl)
+        notify(self.cfg, f"[{self.mode}] {sym} 決済 @ {px(price)}円 損益 {pnl:+,.0f}円（{reason}）\n本日合計 {self.day_total():+,.0f}円"
+                         + (f"\n🔍 {rv['text']}" if rv else ""))
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", p["side"], p["size"],
                                price, round(pnl), reason])
         self.position = None
@@ -834,6 +980,7 @@ class Bot:
                 hi = max([float(c["high"]) for c in seen] + [price])
                 lo = min([float(c["low"]) for c in seen] + [price])
                 trailed = sl != sl_tp_prices({**self.position, "peak": None}, self.cfg)[0]
+                update_worst(self.position, hi, lo)
                 if (lo <= sl) if buy else (hi >= sl):
                     # 暴落で損切り価格を大きく突き抜けていたら、その分だけ不利に約定したことにする
                     beyond = (sl - lo) if buy else (hi - sl)
@@ -905,6 +1052,15 @@ class Bot:
             if not passes_filters(sig, sig_i, closes, fl, ind):
                 log(f"{self.cfg['symbol']} {sig}サインはルールの追加条件で見送り")
                 sig = None
+        # 見切り: 入ってから3本たっても伸びず、短期線の逆側で終わったら、損切りを待たずに決済
+        p_ = self.position
+        if p_ and self.cfg.get("early_exit") and new_idx and p_.get("opened_ms") and not (sig and sig != p_["side"]):
+            held = (time.time() * 1000 - p_["opened_ms"]) / INTERVAL_MS.get(self.cfg["interval"], 3_600_000)
+            d_ = 1 if p_["side"] == "BUY" else -1
+            fav_ = ((p_.get("peak") or p_["price"]) / p_["price"] - 1) * 100 * d_
+            f_last = sma(closes, fp)
+            if held >= 3 and fav_ < 0.3 * self.cfg["take_profit_pct"] and f_last and (closes[-1] - f_last) * d_ < 0:
+                self.close(price, "見切り")
         pos_txt = f"{self.position['side']} @ {self.position['price']:,.0f}" if self.position else "なし"
         log(f"価格 {price:,.0f} / シグナル {sig or '-'} / 建玉 {pos_txt} / 本日損益 {self.day_pnl:+,.0f}円")
         if not sig:
@@ -945,7 +1101,7 @@ class Bot:
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
 STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct", "entry_order",
-              "trend_ma", "rsi_max", "atr_min", "confirm", "pullback")
+              "trend_ma", "rsi_max", "atr_min", "confirm", "pullback", "early_exit")
 
 
 def portfolio(cfg):
@@ -1090,6 +1246,11 @@ def run_once(cfg, client):
         except Exception as ex:
             errors.append(f"{bot.cfg['symbol']}: {ex}")
             log(f"{bot.cfg['symbol']} エラー: {ex!r}")
+
+    try:
+        follow_up_reviews(cfg, bots)
+    except Exception as ex:
+        log(f"答え合わせに失敗（続行）: {ex!r}")
 
     state["day_pnl"] = base_day + sum(b.day_pnl for b in bots)
     state["total_pnl"] = base_total + sum(b.total_pnl for b in bots)

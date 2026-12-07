@@ -196,6 +196,7 @@ details[open] summary::before{content:"－ "}
 </main>
 <style>
 .view{display:none}.view.on{display:block}
+.rv{margin:2px 0 10px;padding:9px 11px;font:400 12.5px/1.6 Inter,"Noto Sans JP",sans-serif;color:var(--dim);background:rgba(201,169,97,.06);border-left:2px solid rgba(201,169,97,.5);border-radius:6px}
 .hh{font:600 13px Inter,"Noto Sans JP",sans-serif;color:var(--gold);margin:20px 2px 10px;letter-spacing:.04em}
 .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;background:rgba(10,11,13,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
@@ -325,9 +326,11 @@ function render(D) {
   /* 取引ログ */
   $("log").innerHTML = tr.length ? tr.slice(-30).reverse().map(t => { const p = t.pnl_jpy === "" ? null : Number(t.pnl_jpy);
     const what = (t.action === "OPEN" ? "新規" : "決済") + (t.side === "BUY" ? "買い" : "売り");
+    const rv = t.action === "CLOSE" ? ((window._last || {}).reviews || []).find(r => r.symbol === t.symbol && Math.abs(Date.parse(t.time_jst) - r.close_ms) < 180000) : null;
+    const rvHtml = rv ? `<div class="rv">🔍 ${esc(rv.text)}${rv.after ? `<br><span style="color:var(--gold)">答え合わせ</span> ${esc(rv.after.text)}` : ""}</div>` : "";
     return `<div class="row"><div><div class="t num">${esc(t.time_jst.slice(5, 16).replace("T", " ").replace("-", "/"))}・${esc(sym(t.symbol || "BTC_JPY"))}</div>
       <div class="m">${what}<span class="lbl" style="margin-left:6px">${esc(t.reason)}</span></div></div>
-      <div class="r"><div class="num">${pxf(Number(t.price))}</div>${p == null ? "" : `<div class="num ${cls(p)}" style="font-weight:500">${yen(p, 1)}</div>`}</div></div>`; }).join("")
+      <div class="r"><div class="num">${pxf(Number(t.price))}</div>${p == null ? "" : `<div class="num ${cls(p)}" style="font-weight:500">${yen(p, 1)}</div>`}</div></div>${rvHtml}`; }).join("")
     : `<div class="empty">まだ取引はありません</div>`;
 
   /* 分析 */
@@ -347,6 +350,16 @@ function render(D) {
       ${A ? `<section class="card sec"><h3>GMOコインとの連携</h3><p class="${A.ok ? "pos" : "neg"}">${A.ok ? "正常" : "問題あり"}</p>${(A.items || []).filter(i => !i.ok || i.name === "取引余力").map(i => `<p class="lbl">${i.ok ? "✓" : "✕"} ${esc(i.name)}${i.detail ? "：" + esc(i.detail) : ""}</p>`).join("")}</section>` : ""}
       ${ch.length ? `<section class="card sec"><h3>設定の変更履歴</h3>${ch.map(c => `<details><summary>${esc(c.date)}</summary><p class="lbl" style="margin-top:6px">${esc(c.before)}<br>→ <span style="color:var(--ink)">${esc(c.after)}</span></p></details>`).join("")}</section>` : ""}`;
   } else $("ai").innerHTML = `<div class="empty">毎朝5時すぎに分析が更新されます</div>`;
+  { const RV = ((window._last || {}).reviews || []).slice(-40);
+    const NAME = { near_tp: "一時は利確近くまで行って損切り", fake: "入ってすぐ逆行（だまし）", loss_normal: "想定内の損切り", trail_win: "トレーリングで利益確保", trail_loss: "トレーリングで損切り",
+      tp: "利確", gave_back: "含み益を逃した", reverse: "逆のサインで決済", cut: "見切り", manual: "手動など" };
+    const AFT = { tp_early: "利確後もさらに伸びた", sl_tight: "損切り後に利確ラインまで反転", sl_recovered: "損切り後に建値まで戻った", cut_early: "見切りが早すぎた", cut_saved: "見切りで損を減らせた" };
+    const cnt = (arr, f) => arr.reduce((m, r) => { const k = f(r); if (k) m[k] = (m[k] || 0) + 1; return m; }, {});
+    const a = cnt(RV, r => r.code), b = cnt(RV, r => r.after && AFT[r.after.code] ? r.after.code : null);
+    const list = (m, N) => Object.entries(m).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<li>${esc(N[k] || k)}：${v}回</li>`).join("");
+    $("ai").insertAdjacentHTML("afterbegin", `<section class="card sec"><h3>決済の振り返り <span class="lbl" style="font-weight:400">直近${RV.length}回</span></h3>${RV.length
+      ? `<ul>${list(a, NAME)}</ul>${Object.keys(b).length ? `<p class="lbl" style="margin-top:10px">決済の3時間後の答え合わせ</p><ul>${list(b, AFT)}</ul>` : ""}<p class="lbl" style="margin-top:10px">毎朝の分析で、この傾向に合う設定（利確幅・トレーリング・見切りなど）を優先して試します。</p>`
+      : `<p class="lbl">まだ決済がありません。利確・損切りのたびに自動で振り返り、ここに集計します。</p>`}</section>`); }
 
   /* ルール */
   const R2 = [
@@ -647,6 +660,7 @@ async function load() {
     try { const r = await fetch("trades" + SFX + ".csv" + q, {cache: "no-store"}); d.trades = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.trades = []; }
     try { const r = await fetch("optimize_report" + SFX + ".json" + q, {cache: "no-store"}); d.opt = r.ok ? await r.json() : null; } catch (e) { d.opt = null; }
     try { const r = await fetch("changes" + SFX + ".csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
+    try { const r = await fetch("reviews" + SFX + ".json" + q, {cache: "no-store"}); d.reviews = r.ok ? await r.json() : []; } catch (e) { d.reviews = []; }
     if (!HL) try { const r = await fetch("rules_discussion.json" + q, {cache: "no-store"}); d.rules_talk = r.ok ? await r.json() : null; } catch (e) { d.rules_talk = null; }
     window._last = d;
     const first = !window._loadedOnce; window._loadedOnce = true;
