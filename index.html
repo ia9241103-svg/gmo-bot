@@ -358,7 +358,7 @@ function render(D) {
     const a = cnt(RV, r => r.code), b = cnt(RV, r => r.after && AFT[r.after.code] ? r.after.code : null);
     const list = (m, N) => Object.entries(m).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<li>${esc(N[k] || k)}：${v}回</li>`).join("");
     $("ai").insertAdjacentHTML("afterbegin", `<section class="card sec"><h3>決済の振り返り <span class="lbl" style="font-weight:400">直近${RV.length}回</span></h3>${RV.length
-      ? `<ul>${list(a, NAME)}</ul>${Object.keys(b).length ? `<p class="lbl" style="margin-top:10px">決済の3時間後の答え合わせ</p><ul>${list(b, AFT)}</ul>` : ""}<p class="lbl" style="margin-top:10px">毎朝の分析で、この傾向に合う設定（利確幅・トレーリング・見切りなど）を優先して試します。</p>`
+      ? `<ul>${list(a, NAME)}</ul>${Object.keys(b).length ? `<p class="lbl" style="margin-top:10px">決済の3時間後の答え合わせ</p><ul>${list(b, AFT)}</ul>` : ""}${O && O.review_hints && Object.keys(O.review_hints).length ? `<p class="lbl" style="margin-top:10px">今朝の分析で読み取った傾向</p><ul>${Object.entries(O.review_hints).map(([k, v]) => `<li>${esc(sym(k))}：${v.map(esc).join("／")}</li>`).join("")}</ul>` : ""}<p class="lbl" style="margin-top:10px">毎朝の分析で、この傾向に合う設定（利確幅・トレーリング・見切りなど）を優先して試し、過去データでも良くなった時だけ切り替えます。</p>`
       : `<p class="lbl">まだ決済がありません。利確・損切りのたびに自動で振り返り、ここに集計します。</p>`}</section>`); }
 
   /* ルール */

@@ -197,6 +197,56 @@ def add_variants(res, sym, data, spreads, notional, top=9):
     return sorted(res + extra, key=lambda x: x[0], reverse=True), len(extra)
 
 
+# 決済の振り返りの傾向 → 優先して試す設定の向き
+HINT_RULES = {
+    "trail_on":   ({"near_tp", "gave_back", "tp_early"}, lambda p: (p.get("trail_pct") or 0) > 0,
+                   "含み益を逃しやすい → トレーリングありを優先して試す"),
+    "wider_sl":   ({"sl_tight", "sl_recovered", "fake"}, None, "損切りが近い・だましが多い → 損切り幅の広い設定を優先して試す"),
+    "no_cut":     ({"cut_early"}, lambda p: not p.get("early_exit"), "見切りが早すぎる → 見切りなしを優先して試す"),
+    "cut_on":     ({"cut_saved", "loss_normal"}, lambda p: bool(p.get("early_exit")), "伸びない取引の損が大きい → 見切りありを優先して試す"),
+}
+
+
+def review_hints(cfg, min_n=3, share=0.4):
+    """銘柄ごとに、直近の振り返り（最大20回）から傾向を読む"""
+    try:
+        rs = json.load(open(os.path.join(HERE, cfg.get("reviews_file", "reviews.json")), encoding="utf-8"))
+    except Exception:
+        return {}, {}
+    by = {}
+    for r in rs:
+        by.setdefault(r["symbol"], []).append(r)
+    hints, stats = {}, {}
+    for sym, xs in by.items():
+        xs = xs[-20:]
+        codes = [x["code"] for x in xs] + [x["after"]["code"] for x in xs if x.get("after")]
+        stats[sym] = {"n": len(xs), "pnl": sum(x["pnl"] for x in xs),
+                      "codes": {c: codes.count(c) for c in sorted(set(codes))},
+                      "avg_mfe_pct": round(sum(x["mfe_pct"] for x in xs) / len(xs), 3),
+                      "avg_mae_pct": round(sum(x["mae_pct"] for x in xs) / len(xs), 3)}
+        if len(xs) < min_n:
+            continue
+        for key, (cs, _, _) in HINT_RULES.items():
+            if sum(1 for c in codes if c in cs) >= max(2, share * len(xs)):
+                hints.setdefault(sym, []).append(key)
+    return hints, stats
+
+
+def hinted_candidates(res, sym, hints, current=None):
+    """振り返りの傾向に合う設定のうち、学習で一番良いものを候補に足す（採用するかは検証期間の成績で決める）"""
+    out = []
+    for key in hints.get(sym, []):
+        cond = HINT_RULES[key][1]
+        if key == "wider_sl":
+            base = (current or {}).get("stop_loss_pct") or 0
+            cond = lambda p, b=base: p["stop_loss_pct"] > b
+        for _, p, tr in res:
+            if cond(p):
+                out.append((p, tr))
+                break
+    return out
+
+
 def score(r):
     return r["pnl"] + 0.5 * r["max_dd"]
 
@@ -277,7 +327,7 @@ def ask_gemini(summary):
     model = GEMINI_MODEL
     prompt = (
         "あなたは暗号資産の自動売買ボットの分析担当です。以下はGMOコインのレバレッジ取引で動かしている"
-        "移動平均クロス戦略の、仮想取引の成績と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。\n"
+        "移動平均クロス戦略の、仮想取引の成績・決済ごとの振り返り（最大含み益/含み損と判定）と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。\n"
         "1) 成績の良い点・悪い点・リスクを日本語で300字以内でまとめてください。\n"
         "2) 改善案を最大3つ、allowed に書かれた値の中から設定を選んで提案してください。"
         "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
@@ -415,6 +465,9 @@ def main():
         k = split_index(c)
         return simulate(c, p, notional, spreads[p["symbol"]], 0, k), simulate(c, p, notional, spreads[p["symbol"]], k)
 
+    rv_hints, rv_stats = review_hints(cfg)
+    for sym_, ks in rv_hints.items():
+        print(f"振り返りの傾向 {sym_}: " + " / ".join(HINT_RULES[k][2] for k in ks), flush=True)
     rule_f = cfg.get("rule_filters", {})   # Hydrogenとの会議で採用したルールの追加条件（銘柄ごと）
     # 銘柄ごとに、学習で上位の設定を検証期間で確かめ、一番良いものを選ぶ
     per_symbol, tested = {}, 0
@@ -432,7 +485,12 @@ def main():
         res.sort(key=lambda x: x[0], reverse=True)
         res, n_extra = add_variants(res, sym, data, spreads, notional)
         tested += n_extra
-        cands = [(p, tr, test_of(p)[1]) for _, p, tr in res[:TOP_CHECK]]
+        top = [(p, tr) for _, p, tr in res[:TOP_CHECK]]
+        cur = next((e for e in current_pf if e["symbol"] == sym), None)
+        for p, tr in hinted_candidates(res, sym, rv_hints, cur):
+            if p not in [x[0] for x in top]:
+                top.append((p, tr))
+        cands = [(p, tr, test_of(p)[1]) for p, tr in top]
         if cands:
             p, tr, te = max(cands, key=lambda x: score(x[2]))
             per_symbol[sym] = {"params": p, "train": tr, "test": te}
@@ -461,6 +519,7 @@ def main():
             "best_per_symbol": {k: {"params": v["params"], "train": v["train"], "test": v["test"]} for k, v in per_symbol.items()},
             "notional_jpy_per_trade": notional,
             "market_context": market, "todays_rules": regime["reasons"],
+            "trade_reviews_by_symbol": rv_stats,
             "allowed": {**{k: v for k, v in PARAMS.items()}, "symbol": usable},
         }
         gem = ask_gemini(summary)
@@ -554,6 +613,7 @@ def main():
         "days": DAYS, "test_days": TEST_DAYS, "notional_jpy": round(notional), "max_coins": MAX_COINS,
         "spreads": {k: round(v, 3) for k, v in spreads.items()}, "holding": sorted(holding),
         "tested": tested, "live": live, "margin": round(margin), "notes": notes,
+        "review_hints": {k: [HINT_RULES[x][2] for x in v] for k, v in rv_hints.items()}, "review_stats": rv_stats,
         "current": {"label": " / ".join(map(label, current_pf)), "portfolio": current_pf},
         "per_symbol": {k: {**v, "label": label(v["params"])} for k, v in per_symbol.items()},
         "adopted": changed, "new_portfolio": new_pf if changed else None,

@@ -88,6 +88,9 @@ def optimize():
         k = O.split_index(c)
         return O.simulate(c, p, notional, spreads[p["symbol"]], 0, k), O.simulate(c, p, notional, spreads[p["symbol"]], k)
 
+    rv_hints, rv_stats = O.review_hints(cfg)
+    for sym_, ks in rv_hints.items():
+        print(f"振り返りの傾向 {sym_}: " + " / ".join(O.HINT_RULES[k][2] for k in ks), flush=True)
     per_symbol, tested = {}, 0
     for sym in symbols:
         res = []
@@ -103,7 +106,12 @@ def optimize():
         res.sort(key=lambda x: x[0], reverse=True)
         res, n_extra = O.add_variants(res, sym, data, spreads, notional)
         tested += n_extra
-        cands = [(p, tr, test_of(p)[1]) for _, p, tr in res[:O.TOP_CHECK]]
+        top = [(p, tr) for _, p, tr in res[:O.TOP_CHECK]]
+        cur = next((e for e in current_pf if e["symbol"] == sym), None)
+        for p, tr in O.hinted_candidates(res, sym, rv_hints, cur):
+            if p not in [x[0] for x in top]:
+                top.append((p, tr))
+        cands = [(p, tr, test_of(p)[1]) for p, tr in top]
         if cands:
             p, tr, te = max(cands, key=lambda x: O.score(x[2]))
             per_symbol[sym] = {"params": p, "train": tr, "test": te}
@@ -120,13 +128,14 @@ def optimize():
             "cost_pct_round_trip": {k: round(v, 3) for k, v in spreads.items()},
             "best_per_symbol": {k: {"params": v["params"], "train": v["train"], "test": v["test"]} for k, v in per_symbol.items()},
             "notional_jpy_per_trade": notional,
+            "trade_reviews_by_symbol": rv_stats,
             "funding_and_oi": {f"{n}_HL": {k: der.get(n, {}).get(k) for k in ("funding", "openInterest", "dayNtlVlm", "premium")}
                                for n in (x.split("_")[0] for x in usable)},
             "allowed": {**{k: v for k, v in O.PARAMS.items()}, "symbol": usable},
         }
         gem = gemini_call(
             "あなたは暗号資産の自動売買ボットの分析担当です。以下はHyperliquid（無期限先物）で仮想取引している"
-            "移動平均クロス戦略の、仮想取引の成績と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。"
+            "移動平均クロス戦略の、仮想取引の成績・決済ごとの振り返り（最大含み益/含み損と判定）と、過去90日（前60日で学習・直近30日で検証）のバックテスト結果です。"
             "価格と損益は円に換算しています。資金調達率・建玉・24時間の売買代金も付けます。\n"
             "1) 成績の良い点・悪い点・リスクを日本語で300字以内でまとめてください。\n"
             "2) 改善案を最大3つ、allowed に書かれた値の中から設定を選んで提案してください。"
@@ -209,6 +218,7 @@ def optimize():
         "usdjpy": round(client.rate(), 3), "candidates": symbols,
         "spreads": {k: round(v, 3) for k, v in spreads.items()}, "holding": sorted(holding),
         "tested": tested, "live": live, "notes": notes,
+        "review_hints": {k: [O.HINT_RULES[x][2] for x in v] for k, v in rv_hints.items()}, "review_stats": rv_stats,
         "gemini": ({"model": GEMINI_MODEL, "comment": gem.get("comment", ""), "checked": gem.get("checked", [])} if gem else None),
         "current": {"label": " / ".join(map(label, current_pf)), "portfolio": current_pf},
         "per_symbol": {k: {**v, "label": label(v["params"])} for k, v in per_symbol.items()},
