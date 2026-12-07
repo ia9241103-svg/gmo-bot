@@ -47,6 +47,16 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Inter,"Noto Sa
   <div class="brand">FX <i>Bot</i></div>
   <div class="chips" id="chips"></div>
 </div>
+<div class="venue" role="group" aria-label="取引所">
+  <button data-venue="gmo">GMOコイン</button><button data-venue="hl">Hyperliquid <small>仮想</small></button>
+</div>
+<style>
+.venue{display:flex;gap:4px;padding:4px;margin:0 0 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.venue button{flex:1;min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--dim);font:600 13px Inter,"Noto Sans JP",sans-serif;cursor:pointer}
+.venue button small{font-weight:500;font-size:10px;opacity:.8}
+.venue button[aria-pressed=true]{background:rgba(201,169,97,.14);color:var(--gold)}
+.venue button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+</style>
 <div id="err"></div>
 
 <style>
@@ -217,7 +227,9 @@ const yen = (v, sign) => (sign && v > 0 ? "+" : v < 0 ? "−" : "") + Math.round
 const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
 const ago = s => { const t = new Date(s.replace(" ", "T") + ":00+09:00"); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "たった今" : m < 60 ? m + "分前" : Math.floor(m / 60) + "時間" + (m % 60) + "分前"; };
 const parseCSV = txt => { const L = txt.trim().split(/\r?\n/); if (L.length < 2) return []; const h = L[0].split(","); return L.slice(1).map(l => { const v = l.split(","); const o = {}; h.forEach((k, i) => o[k] = v[i] ?? ""); return o; }); };
-const sym = s => String(s || "").replace("_JPY", "");
+const sym = s => String(s || "").replace(/_(JPY|HL)$/, "");
+const VENUE = (() => { try { return localStorage.getItem("venue") === "hl" ? "hl" : "gmo"; } catch (e) { return "gmo"; } })();
+const HL = VENUE === "hl", SFX = HL ? "_hl" : "";
 const liveKl = {}, livePx = {};
 const mergeK = (base, extra) => { if (!extra || !extra.length) return base; const m = new Map(base.map(c => [c[0], c])); extra.forEach(c => m.set(c[0], c)); return [...m.values()].sort((a, b) => a[0] - b[0]); };
 
@@ -256,7 +268,7 @@ function render(D) {
   $("chips").innerHTML = [
     `<span class="chip g">${live ? "本番" : "仮想取引"}</span>`,
     storm ? `<span class="chip w">嵐モード ${new Date(D.storm_until).getHours()}時まで</span>` : `<span class="chip ok">通常</span>`,
-    acct ? `<span class="chip ${acct.ok ? "ok" : "w"}">GMO ${acct.ok ? "連携OK" : "要確認"}</span>` : "",
+    HL ? `<span class="chip">1ドル≈${D.usdjpy ? D.usdjpy.toFixed(1) : "-"}円で換算</span>` : acct ? `<span class="chip ${acct.ok ? "ok" : "w"}">GMO ${acct.ok ? "連携OK" : "要確認"}</span>` : "",
     `<span class="chip">${esc(ago(D.updated))}</span>`].join("");
   if (D.error) $("err").innerHTML = `<div class="note" style="border-color:rgba(239,106,106,.5);margin-bottom:12px"><b>エラー</b> ${esc(D.error)}</div>`; else $("err").innerHTML = "";
 
@@ -277,7 +289,7 @@ function render(D) {
 
   /* 価格とトレンド */
   window._sym = D.symbol;
-  $("pair").textContent = D.symbol.replace("_", " / ");
+  $("pair").textContent = HL ? sym(D.symbol) + " 無期限先物（円換算）" : D.symbol.replace("_", " / ");
   $("px").textContent = pxf(price);
   $("lgF").textContent = C.fast_period + "本"; $("lgS").textContent = C.slow_period + "本";
   if (f && s) { const gap = (f - s) / s * 100; $("trend").className = "trend " + (f > s ? "u" : "d");
@@ -327,7 +339,8 @@ function render(D) {
         <p>${O.adopted ? "より良い組み合わせに切り替えました" : "今の組み合わせを続けます"}</p>
         <ul style="margin-top:6px">${(O.portfolio_labels || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
         <p class="lbl" style="margin-top:8px">仮想取引 直近7日：<span class="${cls(L.pnl)}">${yen(L.pnl, 1)}</span>・${L.trades}回・勝率${L.win_rate}%</p></section>
-      <section class="card sec"><h3>今日の相場</h3><ul>${(R.reasons || []).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
+      ${O.venue === "hl" ? `<section class="card sec"><h3>銘柄の選び方</h3><p>Hyperliquidで売買代金が大きい${(O.candidates || []).length}銘柄から、過去60日で設定を作り、直近30日で確かめて選んでいます。手数料（往復0.09%）も入れて計算しています。</p><p class="lbl" style="margin-top:8px">候補：${esc((O.candidates || []).map(sym).join("・"))}</p></section>` : ""}
+      <section class="card sec" ${O.venue === "hl" ? 'hidden' : ""}><h3>今日の相場</h3><ul>${(R.reasons || []).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
         ${M.funding_rate || M.global ? `<p class="lbl" style="margin-top:8px">${M.funding_rate ? `BTC資金調達率（日足） ${(M.funding_rate.latest * 100).toFixed(4)}%` : ""}${M.global ? `・市場全体 24h ${M.global.mcap_chg_24h > 0 ? "+" : ""}${M.global.mcap_chg_24h}%・BTC占有率 ${M.global.btc_dominance}%` : ""}</p>` : ""}</section>
       ${G ? `<section class="card sec"><h3>Gemini の意見</h3><p>${esc((G.comment || "").slice(0, 110))}${(G.comment || "").length > 110 ? "…" : ""}</p>
         <details><summary>全文と改善案</summary><p style="margin-top:8px">${esc(G.comment || "")}</p>${(G.checked || []).map(c => `<p class="lbl" style="margin-top:10px">案：${esc(c.label || "（値が不正）")}<br>${c.reason ? "理由：" + esc(c.reason) + "<br>" : ""}→ <span class="gold">${esc(c.result)}</span></p>`).join("")}</details></section>` : ""}
@@ -553,7 +566,8 @@ document.getElementById("coins").addEventListener("click", e => { const b = e.ta
 
 /* GMOのリアルタイム配信（WebSocket）。約定ごとにローソク足を更新する */
 const LIVE = { ws: null, sym: null, q: [], qt: null, retry: 0, rt: null, pend: false };
-const IVS = { "1sec": 1e3, "1min": 6e4, "5min": 3e5, "15min": 9e5, "1hour": 36e5, "4hour": 144e5 }, H3 = 3 * 36e5;
+const IVS = { "1sec": 1e3, "1min": 6e4, "5min": 3e5, "15min": 9e5, "1hour": 36e5, "4hour": 144e5 }, H3 = HL ? 0 : 3 * 36e5;  /* GMOの日足は朝6時区切り、Hyperliquidは0時(UTC) */
+const coinOf = s => String(s).split("_")[0], usdjpy = () => (window._last || {}).usdjpy || 0;
 const ALL_IV = ["1sec", "1min", "5min", "15min", "1hour", "4hour", "1day", "1month"];
 const TF_KEY = { "1min": "1m", "5min": "5m", "4hour": "4h", "1day": "1d", "1month": "1M" };
 const bucket = (ms, itv) => { if (IVS[itv]) return Math.floor(ms / IVS[itv]) * IVS[itv];
@@ -563,9 +577,16 @@ const baseFor = (sym, itv) => { const b = ((window._last || {}).bots || []).find
   return itv === "15min" ? (b.candles_15m || []) : itv === "1hour" ? (b.candles || []) : ((b.tf || {})[TF_KEY[itv]] || []); };
 function wsSend(o) { LIVE.q.push(JSON.stringify(o)); if (!LIVE.qt) wsPump(); }
 function wsPump() { LIVE.qt = null; if (!LIVE.q.length || !LIVE.ws || LIVE.ws.readyState !== 1) return;
-  LIVE.ws.send(LIVE.q.shift()); if (LIVE.q.length) LIVE.qt = setTimeout(wsPump, 1100); }  /* GMOは1秒に1回まで */
+  LIVE.ws.send(LIVE.q.shift()); if (LIVE.q.length) LIVE.qt = setTimeout(wsPump, HL ? 150 : 1100); }  /* GMOは1秒に1回まで */
 function wsSync() {
   if (!LIVE.ws || LIVE.ws.readyState !== 1) return;
+  if (HL) {   /* 全銘柄の価格（allMids）＋表示中の銘柄の板と約定 */
+    if (!LIVE.mids) { wsSend({ method: "subscribe", subscription: { type: "allMids" } }); LIVE.mids = true; }
+    if (window._sym && LIVE.sym !== window._sym) {
+      if (LIVE.sym) ["l2Book", "trades"].forEach(t => wsSend({ method: "unsubscribe", subscription: { type: t, coin: coinOf(LIVE.sym) } }));
+      LIVE.sym = window._sym; ["l2Book", "trades"].forEach(t => wsSend({ method: "subscribe", subscription: { type: t, coin: coinOf(LIVE.sym) } })); }
+    return;
+  }
   const want = new Set([window._sym, ...(((window._last || {}).bots) || []).filter(b => b.position).map(b => b.symbol)].filter(Boolean));
   LIVE.tick = LIVE.tick || new Set();
   for (const x of [...LIVE.tick]) if (!want.has(x)) { wsSend({ command: "unsubscribe", channel: "ticker", symbol: x }); LIVE.tick.delete(x); }
@@ -575,8 +596,8 @@ function wsSync() {
     LIVE.sym = window._sym; wsSend({ command: "subscribe", channel: "trades", symbol: LIVE.sym }); }
 }
 function wsRedraw() { if (LIVE.pend) return; LIVE.pend = true; setTimeout(() => { LIVE.pend = false; renderSel(); }, 500); }
-function onTrade(m) {
-  const sym = m.symbol, ms = Date.parse(m.timestamp), p = Number(m.price), v = Number(m.size) / 2;  /* 1約定が売り買い両側で2回届くので半分 */
+function onTrade(m) { addTrade(m.symbol, Date.parse(m.timestamp), Number(m.price), Number(m.size) / 2); }  /* GMOは1約定が売り買い両側で2回届くので半分 */
+function addTrade(sym, ms, p, v) {
   if (!p || !ms) return;
   for (const itv of ALL_IV) {
     const key = sym + "|" + itv, t0 = bucket(ms, itv), arr = liveKl[key] = liveKl[key] || [];
@@ -592,10 +613,19 @@ function onTrade(m) {
 }
 function wsOpen() {
   if (document.hidden || (LIVE.ws && LIVE.ws.readyState <= 1)) return;
-  let w; try { w = new WebSocket("wss://api.coin.z.com/ws/public/v1"); } catch (e) { return; }
-  LIVE.ws = w; LIVE.q = []; LIVE.sym = null; LIVE.tick = new Set();
+  let w; try { w = new WebSocket(HL ? "wss://api.hyperliquid.xyz/ws" : "wss://api.coin.z.com/ws/public/v1"); } catch (e) { return; }
+  LIVE.ws = w; LIVE.q = []; LIVE.sym = null; LIVE.tick = new Set(); LIVE.mids = false;
   w.onopen = () => { LIVE.retry = 0; wsSync(); };
   w.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (HL) { const r = usdjpy(); if (!r) return;
+      if (m.channel === "allMids") { const mids = (m.data || {}).mids || {};
+        for (const b of ((window._last || {}).bots || [])) { const v = Number(mids[coinOf(b.symbol)]); if (v) livePx[b.symbol] = v * r; }
+        window._liveOK = true; wsRedraw(); }
+      else if (m.channel === "l2Book" && m.data) { const L = m.data.levels || [[], []];
+        if (L[0][0] && L[1][0]) (window._liveBA = window._liveBA || {})[m.data.coin + "_HL"] = { bid: Number(L[0][0].px) * r, ask: Number(L[1][0].px) * r };
+        window._liveOK = true; wsRedraw(); }
+      else if (m.channel === "trades" && Array.isArray(m.data)) for (const t of m.data) addTrade(t.coin + "_HL", Number(t.time), Number(t.px) * r, Number(t.sz));
+      return; }
     if (m.channel === "trades") onTrade(m);
     else if (m.channel === "ticker" && m.symbol) { (window._liveBA = window._liveBA || {})[m.symbol] = { bid: Number(m.bid), ask: Number(m.ask) };
       if (Number(m.last)) livePx[m.symbol] = Number(m.last); if (!window._liveOK) { window._liveOK = true; } wsRedraw(); } };
@@ -603,6 +633,7 @@ function wsOpen() {
     clearTimeout(LIVE.rt); LIVE.rt = setTimeout(wsOpen, Math.min(30000, 2000 * 2 ** LIVE.retry++)); };
   w.onerror = () => {};
 }
+setInterval(() => { if (HL && LIVE.ws && LIVE.ws.readyState === 1) LIVE.ws.send('{"method":"ping"}'); }, 45000);  /* Hyperliquidは無通信だと切れる */
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (LIVE.ws) { const w = LIVE.ws; LIVE.ws = null; w.close(); } } else wsOpen(); });
 function livePrice() { if (LIVE.ws && LIVE.ws.readyState === 1) wsSync(); else wsOpen(); }
 window.liveCandles = () => {};
@@ -610,16 +641,18 @@ function liveCandles() {}
 async function load() {
   try {
     const q = "?t=" + Date.now();
-    const d = await (await fetch("data.json" + q, {cache: "no-store"})).json();
-    try { const r = await fetch("trades.csv" + q, {cache: "no-store"}); d.trades = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.trades = []; }
-    try { const r = await fetch("optimize_report.json" + q, {cache: "no-store"}); d.opt = r.ok ? await r.json() : null; } catch (e) { d.opt = null; }
-    try { const r = await fetch("changes.csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
-    try { const r = await fetch("rules_discussion.json" + q, {cache: "no-store"}); d.rules_talk = r.ok ? await r.json() : null; } catch (e) { d.rules_talk = null; }
+    const d = await (await fetch("data" + SFX + ".json" + q, {cache: "no-store"})).json();
+    try { const r = await fetch("trades" + SFX + ".csv" + q, {cache: "no-store"}); d.trades = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.trades = []; }
+    try { const r = await fetch("optimize_report" + SFX + ".json" + q, {cache: "no-store"}); d.opt = r.ok ? await r.json() : null; } catch (e) { d.opt = null; }
+    try { const r = await fetch("changes" + SFX + ".csv" + q, {cache: "no-store"}); d.changes = r.ok ? parseCSV(await r.text()) : []; } catch (e) { d.changes = []; }
+    if (!HL) try { const r = await fetch("rules_discussion.json" + q, {cache: "no-store"}); d.rules_talk = r.ok ? await r.json() : null; } catch (e) { d.rules_talk = null; }
     window._last = d;
     const first = !window._loadedOnce; window._loadedOnce = true;
     renderSel(); if (first) { livePrice(); liveCandles(); }
   } catch (e) { $("err").innerHTML = '<div class="note" style="margin-bottom:12px">データを読み込めませんでした。少し待ってから開き直してください。</div>'; }
 }
+document.querySelectorAll(".venue button").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.venue === VENUE));
+  b.addEventListener("click", () => { if (b.dataset.venue === VENUE) return; try { localStorage.setItem("venue", b.dataset.venue); } catch (e) {} location.reload(); }); });
 load(); setInterval(load, 60000);
 setInterval(livePrice, 15000);
 }
