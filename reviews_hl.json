@@ -1,0 +1,25 @@
+[
+{
+"time": "2026-12-07T20:55:46+09:00",
+"close_ms": 1796644546325,
+"symbol": "ZEC_HL",
+"side": "SELL",
+"entry_reason": "戻り売り・指値",
+"entry": 128990.0,
+"exit": 129283.1936038117,
+"reason": "トレーリング決済",
+"pnl": -680,
+"hold_min": 30,
+"interval": "1hour",
+"mfe_pct": 1.351,
+"mae_pct": 0.818,
+"exit_pct": -0.227,
+"tp_pct": 4.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"code": "trail_loss",
+"text": "トレーリングの損切りに掛かって決済（最大+1.35%）",
+"after": null
+}
+]
