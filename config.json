@@ -111,7 +111,7 @@
     ],
     "expires_ms": 1796684220200
   },
-  "max_coins": 5,
+  "max_coins": 8,
   "max_same_side": 3,
   "storm_mode": false
 }

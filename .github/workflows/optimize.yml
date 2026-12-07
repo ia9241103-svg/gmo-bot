@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gmo-fx-bot        # ボット本体と同時に動かない
+  group: gmo-optimize     # ボットの5分おきの実行に押し出されないよう別の列
   cancel-in-progress: false
 
 jobs:

@@ -317,7 +317,7 @@ function render(D) {
     $("pos").innerHTML = `<h2>指値で注文中</h2><div class="kv">
       <div><span>注文</span><b class="${D.pending.side === "BUY" ? "pos" : "neg"}">${D.pending.side === "BUY" ? "買い" : "売り"}</b> <span class="lbl" style="display:inline">${D.pending.size}</span></div>
       <div><span>指値</span><b class="num">${pxf(D.pending.price)}</b></div></div>
-      <p class="lbl" style="margin:10px 0 0">約定しないまま${C.limit_wait_runs || 2}回たつか、価格が離れすぎたら見送ります。</p>`;
+      <p class="lbl" style="margin:10px 0 0">約定しないまま${Math.round((C.limit_wait_min || 120) / 60)}時間たつか、価格が離れすぎたら見送ります。</p>`;
   } else {
     $("pos").innerHTML = `<h2>ポジション</h2><div style="font-size:16px">ノーポジション</div><p class="lbl" style="margin:6px 0 0">次の売買サインを待っています。</p>`;
   }

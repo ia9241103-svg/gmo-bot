@@ -40,6 +40,7 @@ PARAMS = {
     "allow_short": [True, False],
     "trail_pct": [0.0, 1.0, 2.0],
     "entry_order": ["limit", "market"],
+    "pullback": [0, 1],   # 1: トレンド中に短期線まで戻ったら、その向きで入る（押し目・戻り）
 }
 LIMIT_WAIT_HOURS = 2      # 指値を待つ時間（ボットの limit_wait_runs × 約1時間）
 LIMIT_AWAY_PCT = 0.7
@@ -141,6 +142,11 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
                 sig = "SELL"
             if sig and p.get("confirm") and not ((sig == "BUY" and F[i] > S[i]) or (sig == "SELL" and F[i] < S[i])):
                 sig = None
+        if not sig and p.get("pullback") and not pos and not pend and F[i] is not None and S[i] is not None:
+            if F[i] > S[i] and l <= F[i] < cl:
+                sig = "BUY"    # 上昇中に短期線まで下げて、また上で終わった（押し目）
+            elif F[i] < S[i] and h >= F[i] > cl:
+                sig = "SELL"   # 下落中に短期線まで戻して、また下で終わった（戻り）
         if sig and any(p.get(k) for k in ("trend_ma", "rsi_max", "atr_min")):
             ind = indicators(c, p.get("trend_ma") or 0)
             if not passes_filters(sig, i, ind["closes"], p, ind):
@@ -232,7 +238,8 @@ def normalize(p, usable):
              "take_profit_pct": snap(p["take_profit_pct"], PARAMS["take_profit_pct"]),
              "allow_short": bool(p.get("allow_short", True)),
              "trail_pct": snap(p.get("trail_pct", 0), PARAMS["trail_pct"]),
-             "entry_order": p.get("entry_order") if p.get("entry_order") in ("limit", "market") else "limit"}
+             "entry_order": p.get("entry_order") if p.get("entry_order") in ("limit", "market") else "limit",
+             "pullback": 1 if p.get("pullback") else 0}
         q.update({k: v for k, v in (load_config().get("rule_filters", {}).get(q["symbol"], {})).items()})
     except Exception:
         return None
@@ -254,7 +261,7 @@ def ask_gemini(summary):
         "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
         "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_JPY\", \"interval\": \"1hour\", "
         "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
-        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"reason\": \"...\"}]}\n\n"
+        "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"reason\": \"...\"}]}\n\n"
         + json.dumps(summary, ensure_ascii=False))
     res = _gemini_req(f"/models/{model}:generateContent", {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -325,7 +332,8 @@ def label(p):
             f"{p['fast_period']}/{p['slow_period']} 損{p['stop_loss_pct']}% 利{p['take_profit_pct']}% "
             f"{'売あり' if p['allow_short'] else '買のみ'}"
             + (f" トレール{p['trail_pct']}%" if p.get("trail_pct") else "")
-            + (" 成行" if p.get("entry_order") == "market" else " 指値"))
+            + (" 成行" if p.get("entry_order") == "market" else " 指値")
+            + (" 押し目あり" if p.get("pullback") else ""))
 
 
 def main():

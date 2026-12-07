@@ -45,7 +45,8 @@ DEFAULT_CONFIG = {
     "take_profit_pct": 4.0,       # 利確（建値から何%順行で決済）
     "trail_pct": 0.0,
     "entry_order": "limit",       # 新規注文: "limit"=板を見て指値 / "market"=成行
-    "limit_wait_runs": 2,         # 指値が約定しない時、何回まで待つか
+    "limit_wait_runs": 2,         # （旧）指値が約定しない時、何回まで待つか
+    "limit_wait_min": 120,        # 指値が約定しない時、何分まで待つか（分析と同じ2時間）
     "limit_away_pct": 0.7,        # 指値から価格がこれ以上離れたら見送る（%）
     "storm_move_pct": 3.0,        # 嵐モード: どれかの銘柄が2時間でこれ以上動いたら
     "storm_cooldown_h": 3,        #           この時間は新規注文を止める（決済は続ける）
@@ -703,14 +704,16 @@ class Bot:
         away = (price / pd["price"] - 1) * 100 * (1 if buy else -1)
         if away >= self.cfg.get("limit_away_pct", 0.7):
             return self.cancel_pending(f"価格が{away:.2f}%離れたため見送り")
-        if pd["runs"] >= self.cfg.get("limit_wait_runs", 2):
+        if (time.time() * 1000 - pd.get("placed_ms", 0)) / 60000 >= self.cfg.get("limit_wait_min", 120):
             return self.cancel_pending("約定しないまま時間切れ")
         if away > 0.15:  # 少し離れたら板に合わせて置き直す
             side, size, reason = pd["side"], pd["size"], pd["reason"]
-            runs = pd["runs"]
+            runs, placed = pd["runs"], pd.get("placed_ms")
             self.cancel_pending("置き直し")
             self.place_entry(side, size, reason, price)
             self.pending["runs"] = runs
+            if placed:
+                self.pending["placed_ms"] = placed   # 待ち時間は最初に置いた時から数える
 
     def open(self, side, price, reason):
         if self.day_total() <= -self.cfg["daily_max_loss_jpy"]:
@@ -884,6 +887,16 @@ class Bot:
                 sig, sig_i = s_, i
         if sig and sig_i != len(closes) - 1 and not aligned(sig, len(closes) - 1):
             sig = None   # 途中で起きたサインは、今もその向きが続いている時だけ使う
+        reason = "SMAクロス"
+        if not sig and self.cfg.get("pullback") and not self.position and not self.pending and new_idx:
+            k = len(closed) - 1   # 最後に確定した足で、押し目・戻りを見る
+            f_, s_ = sma(closes[: k + 1], fp), sma(closes[: k + 1], sp)
+            lo_, hi_, cl_ = float(closed[k]["low"]), float(closed[k]["high"]), closes[k]
+            if f_ is not None and s_ is not None:
+                if f_ > s_ and lo_ <= f_ < cl_:
+                    sig, sig_i, reason = "BUY", k, "押し目"
+                elif f_ < s_ and hi_ >= f_ > cl_:
+                    sig, sig_i, reason = "SELL", k, "戻り売り"
         if sig and any(fl.get(k) for k in ("trend_ma", "rsi_max", "atr_min")):
             hs = [float(c["high"]) for c in closed]
             ls = [float(c["low"]) for c in closed]
@@ -902,7 +915,7 @@ class Bot:
         if self.position and self.position["side"] != sig:
             self.close(price, "逆シグナル")
         if not self.position and not self.pending and (sig == "BUY" or self.cfg["allow_short"]):
-            self.open(sig, price, "SMAクロス")
+            self.open(sig, price, reason)
 
     def run(self):
         log(f"起動: {self.cfg['symbol']} {self.cfg['interval']} SMA{self.cfg['fast_period']}/"
@@ -932,7 +945,7 @@ class Bot:
 # 状態は state.json に保存して次回に引き継ぐ
 # ----------------------------------------------------------------------------
 STRAT_KEYS = ("symbol", "interval", "fast_period", "slow_period", "stop_loss_pct", "take_profit_pct", "allow_short", "trail_pct", "entry_order",
-              "trend_ma", "rsi_max", "atr_min", "confirm")
+              "trend_ma", "rsi_max", "atr_min", "confirm", "pullback")
 
 
 def portfolio(cfg):

@@ -52,7 +52,7 @@ def optimize():
     # 候補：24時間の売買代金が大きい順
     der = client.derivs()
     ranked = sorted(((float(c.get("dayNtlVlm") or 0), n) for n, c in der.items() if n not in SKIP), reverse=True)
-    n_cand = int(os.environ.get("HL_CANDIDATES", "10"))
+    n_cand = int(os.environ.get("HL_CANDIDATES", "14"))
     symbols = [f"{n}_HL" for _, n in ranked[:n_cand]]
     for e in current_pf:
         if e["symbol"] not in symbols:
@@ -131,7 +131,7 @@ def optimize():
             "過去データへの合わせすぎを避け、理由を一言そえてください。\n"
             "出力はJSONのみ: {\"comment\": \"...\", \"proposals\": [{\"symbol\": \"BTC_HL\", \"interval\": \"1hour\", "
             "\"fast_period\": 9, \"slow_period\": 26, \"stop_loss_pct\": 1.0, \"take_profit_pct\": 3.0, "
-            "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"reason\": \"...\"}]}\n\n"
+            "\"allow_short\": true, \"trail_pct\": 1.0, \"entry_order\": \"limit\", \"pullback\": 0, \"reason\": \"...\"}]}\n\n"
             + json.dumps(summary, ensure_ascii=False), timeout=120)
     except Exception as ex:
         print(f"Hydrogenの分析は失敗（続行）: {ex!r}", flush=True)
@@ -148,7 +148,8 @@ def optimize():
                      "take_profit_pct": O.snap(raw["take_profit_pct"], O.PARAMS["take_profit_pct"]),
                      "allow_short": bool(raw.get("allow_short", True)),
                      "trail_pct": O.snap(raw.get("trail_pct", 0), O.PARAMS["trail_pct"]),
-                     "entry_order": raw.get("entry_order") if raw.get("entry_order") in ("limit", "market") else "limit"}
+                     "entry_order": raw.get("entry_order") if raw.get("entry_order") in ("limit", "market") else "limit",
+                     "pullback": 1 if raw.get("pullback") else 0}
             except Exception:
                 q = None
             if not q or sym not in usable or q["fast_period"] >= q["slow_period"] or q["take_profit_pct"] < q["stop_loss_pct"]:

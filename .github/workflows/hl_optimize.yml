@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gmo-fx-bot
+  group: hl-optimize
   cancel-in-progress: false
 
 jobs:

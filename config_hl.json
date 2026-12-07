@@ -3,7 +3,7 @@
   "dry_run": true,
   "virtual_capital_jpy": 1000000,
   "notional_jpy": 300000,
-  "max_coins": 5,
+  "max_coins": 8,
   "max_same_side": 3,
   "daily_max_loss_jpy": 30000,
   "storm_mode": false,
