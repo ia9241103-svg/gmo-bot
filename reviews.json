@@ -22,5 +22,29 @@
 "code": "shock",
 "text": "相場全体の急騰で撤退（最大+0.10% / 最大-2.21%・決済時-2.21%）",
 "after": null
+},
+{
+"time": "2026-12-08T00:45:38+09:00",
+"close_ms": 1796658338654,
+"symbol": "BCH_JPY",
+"side": "BUY",
+"entry_reason": "押し目",
+"entry": 30016.454545454548,
+"exit": 29893.5,
+"reason": "トレーリング決済",
+"pnl": -1217,
+"hold_min": 220,
+"interval": "1hour",
+"mfe_pct": 1.611,
+"mae_pct": 2.43,
+"exit_pct": -0.41,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "trail_loss",
+"text": "トレーリングの損切りに掛かって決済（最大+1.61%）",
+"after": null
 }
 ]
