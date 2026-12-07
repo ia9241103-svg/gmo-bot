@@ -1,0 +1,26 @@
+[
+{
+"time": "2026-12-08T00:40:30+09:00",
+"close_ms": 1796658030275,
+"symbol": "DOGE_JPY",
+"side": "SELL",
+"entry_reason": "SMAクロス",
+"entry": 7.840539989545217,
+"exit": 8.014,
+"reason": "相場全体の急騰で撤退",
+"pnl": -6819,
+"hold_min": 40,
+"interval": "1hour",
+"mfe_pct": 0.096,
+"mae_pct": 2.212,
+"exit_pct": -2.212,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 182,
+"code": "shock",
+"text": "相場全体の急騰で撤退（最大+0.10% / 最大-2.21%・決済時-2.21%）",
+"after": null
+}
+]
