@@ -26,7 +26,11 @@
       "take_profit_pct": 3.0,
       "allow_short": true,
       "trail_pct": 2.0,
-      "entry_order": "limit"
+      "entry_order": "limit",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
     },
     {
       "symbol": "STRK_HL",
@@ -36,6 +40,21 @@
       "stop_loss_pct": 1.0,
       "take_profit_pct": 6.0,
       "allow_short": false,
+      "trail_pct": 1.0,
+      "entry_order": "limit",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0
+    },
+    {
+      "symbol": "kPEPE_HL",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 26,
+      "stop_loss_pct": 2.0,
+      "take_profit_pct": 4.0,
+      "allow_short": true,
       "trail_pct": 1.0,
       "entry_order": "limit"
     },
@@ -53,17 +72,6 @@
       "rsi_max": 0,
       "atr_min": 0,
       "confirm": 0
-    },
-    {
-      "symbol": "kPEPE_HL",
-      "interval": "1hour",
-      "fast_period": 12,
-      "slow_period": 26,
-      "stop_loss_pct": 2.0,
-      "take_profit_pct": 6.0,
-      "allow_short": true,
-      "trail_pct": 0.0,
-      "entry_order": "market"
     },
     {
       "symbol": "ETH_HL",
