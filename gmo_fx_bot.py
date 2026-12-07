@@ -1100,7 +1100,7 @@ def run_once(cfg, client):
     for sym in list(state["bots"]):
         if sym not in active and not state["bots"][sym].get("position") and not state["bots"][sym].get("pending"):
             del state["bots"][sym]
-    state["last_entries"] = [{k: e[k] for k in STRAT_KEYS} for e in entries if not e.get("closing_only")]
+    state["last_entries"] = [{k: e.get(k) for k in STRAT_KEYS} for e in entries if not e.get("closing_only")]
 
     margin = None
     if not cfg["dry_run"]:
