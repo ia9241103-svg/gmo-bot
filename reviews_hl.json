@@ -21,5 +21,29 @@
 "code": "trail_loss",
 "text": "トレーリングの損切りに掛かって決済（最大+1.35%）",
 "after": null
+},
+{
+"time": "2026-12-07T21:15:49+09:00",
+"close_ms": 1796645749537,
+"symbol": "LIT_HL",
+"side": "SELL",
+"entry_reason": "戻り売り・指値",
+"entry": 320.38,
+"exit": 318.6000944689184,
+"reason": "トレーリング決済",
+"pnl": 1670,
+"hold_min": 60,
+"interval": "1hour",
+"mfe_pct": 1.56,
+"mae_pct": 0.473,
+"exit_pct": 0.556,
+"tp_pct": 6.0,
+"sl_pct": 2.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": -4,
+"code": "trail_win",
+"text": "トレーリングで利益を守って決済（最大+1.56%のうち+0.56%を確保）",
+"after": null
 }
 ]
