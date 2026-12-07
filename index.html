@@ -556,7 +556,9 @@ function renderSel() {
     D = { ...d, ...sx, config: { ...sel.config, virtual_capital_jpy: d.virtual_capital_jpy, daily_max_loss_jpy: d.daily_max_loss_jpy }, upnl_all: list.reduce((a, b) => a + un(b), 0), upnl_snap: list.reduce((a, b) => a + unAt(b, b.price), 0), n_pos: list.filter(b => b.position).length };
     wsSync();
     const held = list.filter(b => b.position);
-    $("homePos").innerHTML = held.length ? `<h3 class="hh">保有中のポジション</h3><div class="hpos">${held.map(b => { const u = un(b); return `<button data-go="${esc(b.symbol)}"><span>${esc(sym(b.symbol))} <span class="${b.position.side === "BUY" ? "pos" : "neg"}">${b.position.side === "BUY" ? "買い" : "売り"}</span><small>建値 ${pxf(b.position.price)} → 現在 ${pxf(livePx[b.symbol] || b.price)}</small></span><b class="num ${cls(u)}">${yen(u, 1)}</b></button>`; }).join("")}</div>` : "";
+    $("homePos").innerHTML = `<h3 class="hh">銘柄（${list.length}）</h3><div class="hpos">${list.map(b => { const u = un(b), px = livePx[b.symbol] || b.price;
+      const st = b.position ? `<span class="${b.position.side === "BUY" ? "pos" : "neg"}">${b.position.side === "BUY" ? "買い" : "売り"}</span>` : b.pending ? "指値で注文中" : "待機中";
+      return `<button data-go="${esc(b.symbol)}"><span>${esc(sym(b.symbol))} <small style="display:inline">${st}</small><small>${b.position ? `建値 ${pxf(b.position.price)} → 現在 ${pxf(px)}` : `現在 ${px ? pxf(px) : "—"}`}</small></span>${b.position ? `<b class="num ${cls(u)}">${yen(u, 1)}</b>` : `<span class="lbl">›</span>`}</button>`; }).join("")}</div>`;
     $("coins").innerHTML = list.map(b => { const u = un(b); return `<button role="tab" data-s="${esc(b.symbol)}" aria-pressed="${b.symbol === sel.symbol}">${esc(sym(b.symbol))}<small>${b.position ? `${b.position.side === "BUY" ? "買い" : "売り"} <span class="${cls(u)}">${yen(u, 1)}</span>` : b.pending ? "指値待ち" : b.closing_only ? "決済待ち" : "待機中"}</small></button>`; }).join("");
   }
   try { render(D); } catch (e) { console.error(e); $("err").innerHTML = '<div class="note" style="margin-bottom:12px">表示の一部でエラーが出ました。Claudeに「サイトのエラー」と伝えてください。</div>'; }
