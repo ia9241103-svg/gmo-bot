@@ -1,12 +1,12 @@
 {
-  "symbol": "XRP_JPY",
+  "symbol": "DOGE_JPY",
   "size": 0.1,
   "interval": "1hour",
-  "fast_period": 9,
+  "fast_period": 5,
   "slow_period": 26,
   "allow_short": true,
   "stop_loss_pct": 3.0,
-  "take_profit_pct": 3.0,
+  "take_profit_pct": 6.0,
   "daily_max_loss_jpy": 30000,
   "poll_seconds": 15,
   "dry_run": true,
@@ -29,15 +29,40 @@
   ],
   "portfolio": [
     {
+      "symbol": "DOGE_JPY",
+      "interval": "1hour",
+      "fast_period": 5,
+      "slow_period": 26,
+      "stop_loss_pct": 3.0,
+      "take_profit_pct": 6.0,
+      "allow_short": true,
+      "trail_pct": 1.0,
+      "entry_order": "market",
+      "pullback": 1
+    },
+    {
       "symbol": "XRP_JPY",
       "interval": "1hour",
       "fast_period": 9,
       "slow_period": 26,
       "stop_loss_pct": 3.0,
-      "take_profit_pct": 3.0,
+      "take_profit_pct": 4.0,
       "allow_short": true,
-      "trail_pct": 0.0,
-      "entry_order": "limit"
+      "trail_pct": 1.0,
+      "entry_order": "limit",
+      "pullback": 1
+    },
+    {
+      "symbol": "ETH_JPY",
+      "interval": "1hour",
+      "fast_period": 12,
+      "slow_period": 26,
+      "stop_loss_pct": 3.0,
+      "take_profit_pct": 4.0,
+      "allow_short": true,
+      "trail_pct": 1.0,
+      "entry_order": "limit",
+      "pullback": 1
     },
     {
       "symbol": "BTC_JPY",
@@ -52,33 +77,20 @@
       "trend_ma": 0,
       "rsi_max": 0,
       "atr_min": 0,
-      "confirm": 0
-    },
-    {
-      "symbol": "DOGE_JPY",
-      "interval": "1hour",
-      "fast_period": 5,
-      "slow_period": 26,
-      "stop_loss_pct": 3.0,
-      "take_profit_pct": 6.0,
-      "allow_short": true,
-      "trail_pct": 1.0,
-      "entry_order": "market",
-      "trend_ma": 0,
-      "rsi_max": 0,
-      "atr_min": 0,
-      "confirm": 0
+      "confirm": 0,
+      "pullback": 0.0
     },
     {
       "symbol": "BCH_JPY",
       "interval": "1hour",
-      "fast_period": 12,
+      "fast_period": 5,
       "slow_period": 40,
-      "stop_loss_pct": 3.0,
+      "stop_loss_pct": 2.0,
       "take_profit_pct": 6.0,
       "allow_short": true,
-      "trail_pct": 2.0,
-      "entry_order": "market"
+      "trail_pct": 1.0,
+      "entry_order": "market",
+      "pullback": 1
     },
     {
       "symbol": "SOL_JPY",
@@ -93,25 +105,26 @@
       "trend_ma": 0,
       "rsi_max": 0,
       "atr_min": 0,
-      "confirm": 0
+      "confirm": 0,
+      "pullback": 0.0
     }
   ],
-  "trail_pct": 0.0,
-  "entry_order": "limit",
+  "trail_pct": 1.0,
+  "entry_order": "market",
   "gemini_filter": "off",
   "market_regime": {
     "date": "2026-12-07",
     "no_long": false,
     "no_short": true,
-    "storm_until_ms": 1796612220200,
+    "storm_until_ms": 0,
     "reasons": [
-      "資金調達率が直近30日でかなり低い（売りに偏り, z=-4.54）→ 新規の売りを控える",
-      "前日に売りの強制決済が大量に出ていた → 6時間は嵐モード",
+      "資金調達率が直近30日でかなり低い（売りに偏り, z=-2.07）→ 新規の売りを控える",
       "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
     ],
-    "expires_ms": 1796684220200
+    "expires_ms": 1796734775703
   },
   "max_coins": 8,
   "max_same_side": 3,
-  "storm_mode": false
+  "storm_mode": false,
+  "pullback": 1
 }
