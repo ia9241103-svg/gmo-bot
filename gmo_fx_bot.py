@@ -87,7 +87,7 @@ def notify(cfg, msg):
     try:
         req = urllib.request.Request(f"https://ntfy.sh/{urllib.parse.quote(topic)}",
                                      data=msg.encode("utf-8"), method="POST",
-                                     headers={"Title": "GMO FX Bot"})
+                                     headers={"Title": cfg.get("notify_title", "GMO FX Bot")})
         urllib.request.urlopen(req, timeout=10).close()
     except Exception as e:
         print(f"通知の送信に失敗: {e}", flush=True)
@@ -945,7 +945,7 @@ def portfolio(cfg):
 def run_once(cfg, client):
     """複数銘柄をそれぞれ1回ずつ動かす。状態は state.json に銘柄ごとに保存"""
     migrate_trades(cfg)
-    path = os.path.join(HERE, "state.json")
+    path = os.path.join(HERE, cfg.get("state_file", "state.json"))
     state = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
     if "bots" not in state:  # 古い形式（1銘柄）からの引き継ぎ
         old = {k: state.get(k) for k in ("position", "last_candle_time", "last_check_ms", "last_price")}
@@ -1046,7 +1046,7 @@ def run_once(cfg, client):
     log(f"定期実行: {', '.join(b.cfg['symbol'] for b in bots)} モード={'DRY' if cfg['dry_run'] else 'LIVE'}")
 
     # 手動の指示（commands.json）: {"close": ["LINK_JPY"]} なら、その銘柄を今の価格で決済
-    cp = os.path.join(HERE, "commands.json")
+    cp = os.path.join(HERE, cfg.get("commands_file", "commands.json"))
     if os.path.exists(cp):
         try:
             cmds = json.load(open(cp, encoding="utf-8"))
@@ -1155,7 +1155,8 @@ def write_market(cfg, bots, state, margin):
         "virtual_capital_jpy": cfg["virtual_capital_jpy"], "daily_max_loss_jpy": cfg["daily_max_loss_jpy"],
         "bots": out_bots, "storm_until": state.get("storm_until", 0),
     }
-    with open(os.path.join(HERE, "data.json"), "w", encoding="utf-8") as f:
+    out.update(cfg.get("extra_data") or {})
+    with open(os.path.join(HERE, cfg.get("data_file", "data.json")), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
 
 
@@ -1171,6 +1172,8 @@ def yen(v, sign=False):
 
 def write_dashboard(cfg, bots, state, margin):
     """リポジトリのトップ（README.md）に簡単な状況を書く。詳しくはサイトで"""
+    if cfg.get("readme") is False:
+        return
     live = not cfg["dry_run"]
     L = [f"# {'💰 本番取引中' if live else '🧪 仮想取引中'}",
          f"更新: **{datetime.now(JST).strftime('%Y/%m/%d %H:%M')}**　📱 [トレーダー画面を開く](https://ia9241103-svg.github.io/gmo-bot/)", "",

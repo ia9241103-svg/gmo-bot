@@ -175,7 +175,7 @@ def live_derivs(symbols):
     names = [u["name"] for u in meta["universe"]]
     out = {}
     for s in symbols:
-        base = s.replace("_JPY", "")
+        base = s.split("_")[0]
         if base in names:
             c = ctxs[names.index(base)]
             out[s] = {"funding_h": float(c.get("funding") or 0), "oi": float(c.get("openInterest") or 0),

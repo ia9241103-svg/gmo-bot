@@ -1,0 +1,32 @@
+name: Hyperliquid版 毎日の分析
+
+on:
+  schedule:
+    - cron: "47 20 * * *"   # 毎日 5:47（日本時間）。GMO版の分析のあと
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gmo-fx-bot
+  cancel-in-progress: false
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: 出来高の多い銘柄×過去90日で設定を検証・選択
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 hl_bot.py optimize
+      - name: 結果を保存
+        run: |
+          git config user.name "gmo-bot"
+          git config user.email "gmo-bot@users.noreply.github.com"
+          for f in config_hl.json optimize_report_hl.json changes_hl.csv; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Hyperliquid版の自動調整"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done

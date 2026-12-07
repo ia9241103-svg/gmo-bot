@@ -1,0 +1,24 @@
+{
+  "venue": "hl",
+  "dry_run": true,
+  "virtual_capital_jpy": 1000000,
+  "notional_jpy": 300000,
+  "max_coins": 5,
+  "max_same_side": 3,
+  "daily_max_loss_jpy": 30000,
+  "storm_mode": false,
+  "gemini_filter": "off",
+  "entry_order": "limit",
+  "interval": "1hour",
+  "state_file": "state_hl.json",
+  "data_file": "data_hl.json",
+  "log_csv": "trades_hl.csv",
+  "commands_file": "commands.json",
+  "readme": false,
+  "notify_title": "Hyperliquid Bot",
+  "portfolio": [
+    {"symbol": "BTC_HL", "interval": "1hour", "fast_period": 5, "slow_period": 26, "stop_loss_pct": 1.0, "take_profit_pct": 2.0, "allow_short": true, "trail_pct": 0.0, "entry_order": "limit"},
+    {"symbol": "ETH_HL", "interval": "1hour", "fast_period": 9, "slow_period": 26, "stop_loss_pct": 2.0, "take_profit_pct": 4.0, "allow_short": true, "trail_pct": 0.0, "entry_order": "limit"},
+    {"symbol": "SOL_HL", "interval": "1hour", "fast_period": 9, "slow_period": 26, "stop_loss_pct": 1.0, "take_profit_pct": 3.0, "allow_short": true, "trail_pct": 0.0, "entry_order": "limit"}
+  ]
+}

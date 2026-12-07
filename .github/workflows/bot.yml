@@ -29,11 +29,17 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python3 gmo_fx_bot.py once
 
+      - name: Hyperliquid版（仮想取引）
+        continue-on-error: true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 hl_bot.py run
+
       - name: ダッシュボードと記録を保存
         run: |
           git config user.name "gmo-bot"
           git config user.email "gmo-bot@users.noreply.github.com"
-          for f in README.md state.json trades.csv data.json commands.json gemini_decisions.csv; do [ -f "$f" ] && git add "$f"; done
+          for f in README.md state.json trades.csv data.json commands.json gemini_decisions.csv state_hl.json trades_hl.csv data_hl.json; do [ -f "$f" ] && git add "$f"; done
           git diff --cached --quiet && exit 0
           git commit -q -m "ダッシュボード更新"
           for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
