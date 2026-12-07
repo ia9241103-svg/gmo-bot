@@ -121,5 +121,29 @@
 "code": "trail_loss",
 "text": "トレーリングの損切りに掛かって決済（最大+1.01%）",
 "after": null
+},
+{
+"time": "2026-12-08T00:15:56+09:00",
+"close_ms": 1796656556868,
+"symbol": "DOGE_HL",
+"side": "SELL",
+"entry_reason": "SMAクロス・指値",
+"entry": 7.8693,
+"exit": 7.948794484135975,
+"reason": "損切り",
+"pnl": -3212,
+"hold_min": 10,
+"interval": "1hour",
+"mfe_pct": 0.677,
+"mae_pct": 1.01,
+"exit_pct": -1.01,
+"tp_pct": 6.0,
+"sl_pct": 1.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 181,
+"code": "loss_normal",
+"text": "途中で+0.68%まで行ったが伸びきらず損切り。想定の範囲内の負け",
+"after": null
 }
 ]
