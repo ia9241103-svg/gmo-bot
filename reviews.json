@@ -49,6 +49,10 @@
 "hold_cost": 0,
 "code": "trail_loss",
 "text": "トレーリングの損切りに掛かって決済（最大+1.61%）",
-"after": null
+"after": {
+"code": "ok",
+"text": "決済後3時間の値動きから見ても妥当な決済（さらに進んだ幅 +2.03%）",
+"best_after_pct": 2.029
+}
 }
 ]
