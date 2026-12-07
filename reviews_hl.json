@@ -45,5 +45,29 @@
 "code": "trail_win",
 "text": "トレーリングで利益を守って決済（最大+1.56%のうち+0.56%を確保）",
 "after": null
+},
+{
+"time": "2026-12-07T21:31:08+09:00",
+"close_ms": 1796646668125,
+"symbol": "kPEPE_HL",
+"side": "BUY",
+"entry_reason": "押し目・指値",
+"entry": 0.58311,
+"exit": 0.5814680533600223,
+"reason": "トレーリング決済",
+"pnl": -1024,
+"hold_min": 25,
+"interval": "1hour",
+"mfe_pct": 1.094,
+"mae_pct": 0.664,
+"exit_pct": -0.282,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 180,
+"code": "trail_loss",
+"text": "トレーリングの損切りに掛かって決済（最大+1.09%）",
+"after": null
 }
 ]
