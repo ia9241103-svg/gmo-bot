@@ -94,6 +94,16 @@ def fetch(client, symbol, interval, days):
     return [(t,) + out[t] for t in ts][:-1]
 
 
+FUNDING = {}   # 銘柄 → (時刻のリスト, 資金調達率の累積和)。Hyperliquid版の分析で入れる。無い銘柄はGMOのレバレッジ手数料で計算
+
+
+def funding_sum(fd, a_ms, b_ms):
+    """(a, b] の間に付いた1時間ごとの資金調達率の合計"""
+    import bisect
+    ts, pre = fd
+    return pre[bisect.bisect_right(ts, b_ms)] - pre[bisect.bisect_right(ts, a_ms)]
+
+
 def simulate(c, p, notional, spread_pct, start=0, end=None):
     """c: [(t,o,h,l,c)]。区間 [start,end) で1回 notional 円分ずつ取引した結果（円）"""
     end = len(c) if end is None else end
@@ -103,11 +113,19 @@ def simulate(c, p, notional, spread_pct, start=0, end=None):
     wait_bars = max(1, round(LIMIT_WAIT_HOURS / hours))
     pos, pend, pnls = None, None, []
 
+    fd = FUNDING.get(p["symbol"])
+    bar_ms = hours * 3_600_000
+
     def exit_(px, bars):
         units = notional / pos["price"]
         gross = (px - pos["price"]) * units * (1 if pos["side"] == "BUY" else -1)
         sp = spread_pct / 2 if pos.get("maker") else spread_pct   # 指値で入ればスプレッドは出口の半分だけ
-        cost = notional * sp / 100 + notional * LEV_FEE_PCT_PER_DAY / 100 * (bars * hours / 24)
+        cost = notional * sp / 100
+        if fd:   # Hyperliquid: 持っている間の資金調達率（プラスなら買いが払い、売りが受け取る）
+            t0 = c[pos["i"]][0] + bar_ms
+            cost += notional * funding_sum(fd, t0, t0 + bars * bar_ms) * (1 if pos["side"] == "BUY" else -1)
+        else:    # GMO: レバレッジ手数料
+            cost += notional * LEV_FEE_PCT_PER_DAY / 100 * (bars * hours / 24)
         pnls.append(gross - cost)
 
     for i in range(max(start, p["slow_period"] + 1), end):

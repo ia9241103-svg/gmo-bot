@@ -81,6 +81,23 @@ def optimize():
                 data[(sym, itv)] = c
         print(f"{sym}: 取得完了", flush=True)
 
+    # 資金調達率（1時間ごと）の履歴。バックテストで、持っている間の負担・受け取りを損益に入れる
+    import time as _t
+    start_f = int((_t.time() - O.DAYS * 86400) * 1000)
+    for sym in symbols:
+        try:
+            rows = client.funding_history(sym, start_f)
+            ts, pre, acc = [], [0.0], 0.0
+            for t, r in rows:
+                ts.append(t)
+                acc += r
+                pre.append(acc)
+            if ts:
+                O.FUNDING[sym] = (ts, pre)
+                print(f"{sym}: 資金調達率 {len(ts)}時間分（平均 {acc / len(ts) * 100:+.4f}%/時）", flush=True)
+        except Exception as ex:
+            print(f"{sym}: 資金調達率の取得に失敗（手数料なしで計算）: {ex!r}", flush=True)
+
     def test_of(p):
         c = data.get((p["symbol"], p["interval"]))
         if not c:

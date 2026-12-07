@@ -268,6 +268,14 @@ class GmoClient:
         """未約定の新規注文（指値）を取り消す"""
         return self.private("POST", "/v1/cancelBulkOrder", body={"symbols": [symbol], "settleType": "OPEN"})
 
+    def holding_cost(self, symbol, side, notional_jpy, start_ms, end_ms=None):
+        """レバレッジ手数料: 建玉を朝6時（日本時間）をまたいで持ち越すたびに 0.04%"""
+        end_ms = end_ms or time.time() * 1000
+        day = 86_400_000
+        shift = 21 * 3_600_000   # 朝6時(JST) = 21時(UTC)
+        n = int((end_ms - shift) // day) - int((start_ms - shift) // day)
+        return notional_jpy * 0.0004 * max(0, n)
+
     def market_order(self, symbol, side, size):
         return self.private("POST", "/v1/order", body={
             "symbol": symbol, "side": side, "executionType": "MARKET", "size": str(size)})
@@ -422,6 +430,7 @@ def review_trade(cfg, p, exit_price, reason, pnl):
             "pnl": round(pnl), "hold_min": round(hold) if hold is not None else None, "interval": cfg.get("interval"),
             "mfe_pct": round(fav, 3), "mae_pct": round(adv, 3), "exit_pct": round(exit_mv, 3),
             "tp_pct": tp, "sl_pct": sl, "trail_pct": cfg.get("trail_pct") or 0, "pullback": cfg.get("pullback") or 0,
+            "hold_cost": p.get("hold_cost", 0),
             "code": code, "text": text, "after": None}
 
 
@@ -944,12 +953,23 @@ class Bot:
             time.sleep(1)
             self.client.close_all(self.cfg["symbol"], p["side"], p["size"])
         pnl = pnl_jpy(p["side"], p["price"], price, p["size"])
+        hold_cost = 0.0
+        if p.get("opened_ms") and hasattr(self.client, "holding_cost"):
+            try:   # 持っていた間の金利・手数料（GMO: レバレッジ手数料、Hyperliquid: 資金調達率）
+                hold_cost = self.client.holding_cost(self.cfg["symbol"], p["side"], p["price"] * p["size"], p["opened_ms"])
+            except Exception as ex:
+                log(f"金利・手数料の計算に失敗（0円として続行）: {ex!r}")
+        pnl -= hold_cost
+        p["hold_cost"] = round(hold_cost)
         self.day_pnl += pnl
         self.total_pnl += pnl
         sym = self.cfg["symbol"].replace("_JPY", "")
-        log(f"{sym} 決済 {p['side']} {p['size']} @ {px(price)} 損益(概算) {pnl:+,.0f}円（{reason}）")
+        log(f"{sym} 決済 {p['side']} {p['size']} @ {px(price)} 損益(概算) {pnl:+,.0f}円（{reason}）"
+            + (f" 金利・手数料 {-hold_cost:+,.0f}円込み" if hold_cost else ""))
         rv = self.add_review(p, price, reason, pnl)
-        notify(self.cfg, f"[{self.mode}] {sym} 決済 @ {px(price)}円 損益 {pnl:+,.0f}円（{reason}）\n本日合計 {self.day_total():+,.0f}円"
+        notify(self.cfg, f"[{self.mode}] {sym} 決済 @ {px(price)}円 損益 {pnl:+,.0f}円（{reason}）"
+                         + (f"\n（金利・手数料 {-hold_cost:+,.0f}円込み）" if hold_cost else "")
+                         + f"\n本日合計 {self.day_total():+,.0f}円"
                          + (f"\n🔍 {rv['text']}" if rv else ""))
         write_trade(self.cfg, [datetime.now(JST).isoformat(), self.mode, "CLOSE", p["side"], p["size"],
                                price, round(pnl), reason])

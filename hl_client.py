@@ -136,6 +136,29 @@ class HlClient:
                 break
         return [out[k] for k in sorted(out)]
 
+    def funding_history(self, symbol, start_ms, end_ms=None):
+        """1時間ごとの資金調達率 [(時刻ms, 率)]（500件ずつ取る）"""
+        end_ms = end_ms or int(time.time() * 1000)
+        out, t = [], int(start_ms)
+        while t < end_ms:
+            rows = self._post({"type": "fundingHistory", "coin": coin_of(symbol), "startTime": t, "endTime": int(end_ms)})
+            if not rows:
+                break
+            out += [(int(r["time"]), float(r["fundingRate"])) for r in rows]
+            nt = int(rows[-1]["time"]) + 1
+            if nt <= t or len(rows) < 450:
+                break
+            t = nt
+        return out
+
+    def holding_cost(self, symbol, side, notional_jpy, start_ms, end_ms=None):
+        """持っていた間に払った（マイナスなら受け取った）資金調達の額（円）"""
+        try:
+            rates = self.funding_history(symbol, start_ms, end_ms)
+        except Exception:
+            return 0.0
+        return notional_jpy * sum(r for _, r in rates) * (1 if side == "BUY" else -1)
+
     def derivs(self):
         """全銘柄の資金調達率・建玉・24時間の出来高（ドル）"""
         meta, ctxs = self._post({"type": "metaAndAssetCtxs"})
