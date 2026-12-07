@@ -268,7 +268,9 @@ function render(D) {
   const acct = O && O.account;
   $("chips").innerHTML = [
     `<span class="chip g">${live ? "本番" : "仮想取引"}</span>`,
-    storm ? `<span class="chip w">嵐モード ${new Date(D.storm_until).getHours()}時まで</span>` : `<span class="chip ok">通常</span>`,
+    (D.shock && D.shock.until_ms > Date.now()) ? `<span class="chip w">全体${D.shock.dir === "down" ? "急落" : "急騰"}・${D.shock.dir === "down" ? "買い" : "売り"}停止 ${new Date(D.shock.until_ms).getHours()}時まで</span>`
+      : D.halt_day === new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10) ? `<span class="chip w">損失上限・今日は新規停止</span>`
+      : storm ? `<span class="chip w">嵐モード ${new Date(D.storm_until).getHours()}時まで</span>` : `<span class="chip ok">通常</span>`,
     HL ? `<span class="chip">1ドル≈${D.usdjpy ? D.usdjpy.toFixed(1) : "-"}円で換算</span>` : acct ? `<span class="chip ${acct.ok ? "ok" : "w"}">GMO ${acct.ok ? "連携OK" : "要確認"}</span>` : "",
     `<span class="chip">${esc(ago(D.updated))}</span>`].join("");
   if (D.error) $("err").innerHTML = `<div class="note" style="border-color:rgba(239,106,106,.5);margin-bottom:12px"><b>エラー</b> ${esc(D.error)}</div>`; else $("err").innerHTML = "";
@@ -352,7 +354,7 @@ function render(D) {
   } else $("ai").innerHTML = `<div class="empty">毎朝5時すぎに分析が更新されます</div>`;
   { const RV = ((window._last || {}).reviews || []).slice(-40);
     const NAME = { near_tp: "一時は利確近くまで行って損切り", fake: "入ってすぐ逆行（だまし）", loss_normal: "想定内の損切り", trail_win: "トレーリングで利益確保", trail_loss: "トレーリングで損切り",
-      tp: "利確", gave_back: "含み益を逃した", reverse: "逆のサインで決済", cut: "見切り", manual: "手動など" };
+      tp: "利確", gave_back: "含み益を逃した", shock: "相場全体の急変で撤退", reverse: "逆のサインで決済", cut: "見切り", manual: "手動など" };
     const AFT = { tp_early: "利確後もさらに伸びた", sl_tight: "損切り後に利確ラインまで反転", sl_recovered: "損切り後に建値まで戻った", cut_early: "見切りが早すぎた", cut_saved: "見切りで損を減らせた" };
     const cnt = (arr, f) => arr.reduce((m, r) => { const k = f(r); if (k) m[k] = (m[k] || 0) + 1; return m; }, {});
     const a = cnt(RV, r => r.code), b = cnt(RV, r => r.after && AFT[r.after.code] ? r.after.code : null);

@@ -404,6 +404,8 @@ def review_trade(cfg, p, exit_price, reason, pnl):
             code, text = "trail_loss", f"トレーリングの損切りに掛かって決済（最大+{fav:.2f}%）"
     elif reason.startswith("利確"):
         code, text = "tp", f"利確（途中の最大含み損は-{adv:.2f}%。損切りまでの余裕は{max(0, sl - adv):.2f}%）"
+    elif "撤退" in reason:
+        code, text = "shock", f"{reason}（最大+{fav:.2f}% / 最大-{adv:.2f}%・決済時{exit_mv:+.2f}%）"
     elif reason.startswith("見切り"):
         code, text = "cut", f"思った方向に進まず{(hold or 0) / 60:.1f}時間で見切り（最大+{fav:.2f}%・決済時{exit_mv:+.2f}%）"
     elif reason.startswith("逆"):
@@ -859,6 +861,12 @@ class Bot:
                 self.pending["placed_ms"] = placed   # 待ち時間は最初に置いた時から数える
 
     def open(self, side, price, reason):
+        if getattr(self, "halted", False):
+            log(f"{self.cfg['symbol']} 今日は全体の損失上限に達したため新規を見送り")
+            return
+        if side == getattr(self, "block_side", None):
+            log(f"{self.cfg['symbol']} 相場全体の急変中のため{'買い' if side == 'BUY' else '売り'}を見送り")
+            return
         if self.day_total() <= -self.cfg["daily_max_loss_jpy"]:
             log(f"本日の損失上限に達しているため新規注文をスキップ（{self.day_total():,.0f}円）")
             return
@@ -1177,6 +1185,59 @@ def run_once(cfg, client):
     for bot in bots:
         bot.storm = storm_until > now_ms
 
+    # --- 相場全体の急変ガード: BTCか、見ている銘柄の大半がそろって急落（急騰）したら、
+    #     逆向きのポジション（急落なら買い）を全部閉じ、しばらくその向きの新規を止める。反対向きの売買は続ける
+    shock = state.get("shock") or {}
+    if shock.get("until_ms", 0) <= now_ms:
+        shock = {}
+    if cfg.get("shock_guard", True):
+        btc = cfg.get("market_symbol", "BTC_JPY")
+        moves = {}
+        for sym in {b.cfg["symbol"] for b in bots} | {btc}:
+            try:
+                k = [x for x in client.klines(sym, "15min", days=1) if int(x["openTime"]) <= now_ms][-12:]
+                if len(k) >= 5:
+                    last = float(k[-1]["close"])
+                    moves[sym] = {"1h": (last / float(k[-4]["open"]) - 1) * 100, "3h": (last / float(k[0]["open"]) - 1) * 100}
+            except Exception as ex:
+                log(f"急変チェック失敗 {sym}: {ex!r}")
+        bm = moves.get(btc, {"1h": 0.0, "3h": 0.0})
+        alts = [m for sym, m in moves.items() if sym != btc]
+        th1, th3, tha = cfg.get("shock_btc_1h_pct", 2.0), cfg.get("shock_btc_3h_pct", 3.5), cfg.get("shock_alt_3h_pct", 3.0)
+        need = max(3, 0.7 * len(alts))
+        dn = sum(1 for m in alts if m["3h"] <= -tha)
+        up = sum(1 for m in alts if m["3h"] >= tha)
+        d = ("down" if bm["1h"] <= -th1 or bm["3h"] <= -th3 or dn >= need else
+             "up" if bm["1h"] >= th1 or bm["3h"] >= th3 or up >= need else None)
+        if d:
+            why = (f"BTC 1時間{bm['1h']:+.1f}%・3時間{bm['3h']:+.1f}%、{len(alts)}銘柄中{dn if d == 'down' else up}銘柄が"
+                   f"3時間で{'-' if d == 'down' else '+'}{tha:g}%以上")
+            if shock.get("dir") != d:
+                notify(cfg, f"🚨 相場全体の{'急落' if d == 'down' else '急騰'}を検知: {why}\n"
+                            f"{'買い' if d == 'down' else '売り'}のポジションを全部閉じ、{cfg.get('shock_hold_h', 3):g}時間は"
+                            f"新規の{'買い' if d == 'down' else '売り'}を止めます（{'売り' if d == 'down' else '買い'}は続けます）")
+            shock = {"dir": d, "until_ms": now_ms + int(cfg.get("shock_hold_h", 3) * 3_600_000), "why": why}
+            log(f"相場全体の急変: {why}")
+    state["shock"] = shock
+    blocked = ("BUY" if shock.get("dir") == "down" else "SELL") if shock else None
+    for bot in bots:
+        bot.block_side = blocked
+        if not blocked:
+            continue
+        try:
+            if bot.pending and bot.pending["side"] == blocked:
+                bot.cancel_pending("相場全体の急変のため")
+            if bot.position and bot.position["side"] == blocked:
+                bot.close(float(client.ticker(bot.cfg["symbol"])["last"]),
+                          "相場全体の急落で撤退" if blocked == "BUY" else "相場全体の急騰で撤退")
+        except Exception as ex:
+            log(f"{bot.cfg['symbol']} 急変時の撤退に失敗: {ex!r}")
+
+    # --- 全体の損失上限（含み損も含める）に達した日は、新規を止める
+    today = datetime.now(JST).strftime("%Y-%m-%d")
+    for bot in bots:
+        bot.halted = state.get("halt_day") == today
+
     # 直近の先物の偏り（Hyperliquid の公開データ）を、ボットが動くたびに確認
     try:
         from market_context import live_derivs, recent_rules
@@ -1246,6 +1307,24 @@ def run_once(cfg, client):
         except Exception as ex:
             errors.append(f"{bot.cfg['symbol']}: {ex}")
             log(f"{bot.cfg['symbol']} エラー: {ex!r}")
+
+    # 全体の損失（確定＋含み損）が上限を超えたら、全部閉じて今日は新規を止める
+    try:
+        unreal = sum(pnl_jpy(b.position["side"], b.position["price"], b.last_price, b.position["size"])
+                     for b in bots if b.position and b.last_price)
+        total_today = base_day + sum(b.day_pnl for b in bots) + unreal
+        if total_today <= -cfg["daily_max_loss_jpy"] and state.get("halt_day") != today:
+            notify(cfg, f"🛑 今日の損失（含み損込み）が{total_today:+,.0f}円になり、上限{cfg['daily_max_loss_jpy']:,}円を超えました。"
+                        "全ポジションを閉じて、今日は新規の売買を止めます")
+            for b in bots:
+                if b.position:
+                    b.close(b.last_price, "全体の損失上限で撤退")
+                if b.pending:
+                    b.cancel_pending("全体の損失上限のため")
+                b.halted = True
+            state["halt_day"] = today
+    except Exception as ex:
+        log(f"全体の損失チェックに失敗（続行）: {ex!r}")
 
     try:
         follow_up_reviews(cfg, bots)
@@ -1330,6 +1409,8 @@ def write_market(cfg, bots, state, margin):
         "bots": out_bots, "storm_until": state.get("storm_until", 0),
     }
     out.update(cfg.get("extra_data") or {})
+    out["shock"] = state.get("shock") or None
+    out["halt_day"] = state.get("halt_day")
     with open(os.path.join(HERE, cfg.get("data_file", "data.json")), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False)
 

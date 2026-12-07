@@ -146,5 +146,6 @@
       "early_exit": 0.0
     }
   ],
-  "reviews_file": "reviews_hl.json"
+  "reviews_file": "reviews_hl.json",
+  "market_symbol": "BTC_HL"
 }
