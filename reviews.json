@@ -154,5 +154,29 @@
 "code": "reverse",
 "text": "逆のサインで決済（最大+0.67% / 最大-2.02%）",
 "after": null
+},
+{
+"time": "2026-12-08T14:30:49+09:00",
+"close_ms": 1796707849932,
+"symbol": "ETH_JPY",
+"side": "SELL",
+"entry_reason": "SMAクロス・指値",
+"entry": 233867.0,
+"exit": 232114.296875,
+"reason": "逆シグナル",
+"pnl": 2243,
+"hold_min": 505,
+"interval": "15min",
+"mfe_pct": 2.397,
+"mae_pct": 0.255,
+"exit_pct": 0.749,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "reverse",
+"text": "逆のサインで決済（最大+2.40% / 最大-0.26%）",
+"after": null
 }
 ]
