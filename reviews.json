@@ -294,5 +294,29 @@
 "code": "reverse",
 "text": "逆のサインで決済（最大+0.45% / 最大-1.63%）",
 "after": null
+},
+{
+"time": "2026-12-08T21:00:57+09:00",
+"close_ms": 1796731257703,
+"symbol": "DOGE_JPY",
+"side": "SELL",
+"entry_reason": "戻り売り",
+"entry": 7.721252891287587,
+"exit": 7.867078386019019,
+"reason": "逆シグナル",
+"pnl": -5856,
+"hold_min": 540,
+"interval": "1hour",
+"mfe_pct": 0.262,
+"mae_pct": 2.833,
+"exit_pct": -1.889,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 182,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.26% / 最大-2.83%）",
+"after": null
 }
 ]
