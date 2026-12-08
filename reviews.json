@@ -126,5 +126,29 @@
 "code": "fake",
 "text": "入ってすぐ逆に動いて損切り（含み益は最大+0.19%）→ だまし。入るのが早かった可能性",
 "after": null
+},
+{
+"time": "2026-12-08T12:00:53+09:00",
+"close_ms": 1796698853790,
+"symbol": "XRP_JPY",
+"side": "BUY",
+"entry_reason": "押し目・指値",
+"entry": 127.92,
+"exit": 126.09071367521368,
+"reason": "逆シグナル",
+"pnl": -4400,
+"hold_min": 655,
+"interval": "1hour",
+"mfe_pct": 0.672,
+"mae_pct": 2.016,
+"exit_pct": -1.43,
+"tp_pct": 4.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 120,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.67% / 最大-2.02%）",
+"after": null
 }
 ]
