@@ -242,5 +242,29 @@
 "code": "trail_win",
 "text": "トレーリングで利益を守って決済（最大+1.70%のうち+0.33%を確保）",
 "after": null
+},
+{
+"time": "2026-12-08T18:15:38+09:00",
+"close_ms": 1796721338199,
+"symbol": "ETH_JPY",
+"side": "SELL",
+"entry_reason": "SMAクロス・指値",
+"entry": 231372.0,
+"exit": 232904.8527131783,
+"reason": "逆シグナル",
+"pnl": -1977,
+"hold_min": 70,
+"interval": "15min",
+"mfe_pct": 0.506,
+"mae_pct": 0.736,
+"exit_pct": -0.663,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.51% / 最大-0.74%）",
+"after": null
 }
 ]
