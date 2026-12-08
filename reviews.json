@@ -77,7 +77,11 @@
 "hold_cost": 119,
 "code": "loss_normal",
 "text": "途中で+1.16%まで行ったが伸びきらず損切り。想定の範囲内の負け",
-"after": null
+"after": {
+"code": "sl_recovered",
+"text": "損切り後3時間以内に建値まで戻った（ノイズで切られた可能性）",
+"best_after_pct": 1.074
+}
 },
 {
 "time": "2026-12-08T11:30:42+09:00",
