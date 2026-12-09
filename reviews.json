@@ -574,5 +574,29 @@
 "code": "tp",
 "text": "利確（途中の最大含み損は-0.87%。損切りまでの余裕は0.13%）",
 "after": null
+},
+{
+"time": "2026-12-09T23:50:35+09:00",
+"close_ms": 1796827835015,
+"symbol": "DOGE_JPY",
+"side": "BUY",
+"entry_reason": "押し目",
+"entry": 7.989833067517279,
+"exit": 7.991384999999999,
+"reason": "トレーリング決済",
+"pnl": -122,
+"hold_min": 110,
+"interval": "1hour",
+"mfe_pct": 1.667,
+"mae_pct": 0.574,
+"exit_pct": 0.019,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 180,
+"code": "trail_loss",
+"text": "トレーリングの損切りに掛かって決済（最大+1.67%）",
+"after": null
 }
 ]
