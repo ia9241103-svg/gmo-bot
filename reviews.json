@@ -414,5 +414,29 @@
 "code": "reverse",
 "text": "逆のサインで決済（最大+0.12% / 最大-1.62%）",
 "after": null
+},
+{
+"time": "2026-12-09T13:05:32+09:00",
+"close_ms": 1796789132732,
+"symbol": "BCH_JPY",
+"side": "BUY",
+"entry_reason": "押し目",
+"entry": 30121.626262626258,
+"exit": 29596.9494949495,
+"reason": "逆シグナル",
+"pnl": -5194,
+"hold_min": 295,
+"interval": "1hour",
+"mfe_pct": 0.41,
+"mae_pct": 2.671,
+"exit_pct": -1.742,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.41% / 最大-2.67%）",
+"after": null
 }
 ]
