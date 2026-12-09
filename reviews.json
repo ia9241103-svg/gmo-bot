@@ -525,7 +525,11 @@
 "hold_cost": 182,
 "code": "reverse",
 "text": "逆のサインで決済（最大+0.50% / 最大-2.93%）",
-"after": null
+"after": {
+"code": "ok",
+"text": "決済後3時間の値動きから見ても妥当な決済（さらに進んだ幅 +0.39%）",
+"best_after_pct": 0.388
+}
 },
 {
 "time": "2026-12-09T21:45:39+09:00",
@@ -597,6 +601,30 @@
 "hold_cost": 180,
 "code": "trail_loss",
 "text": "トレーリングの損切りに掛かって決済（最大+1.67%）",
+"after": null
+},
+{
+"time": "2026-12-10T00:00:59+09:00",
+"close_ms": 1796828459106,
+"symbol": "ETH_JPY",
+"side": "BUY",
+"entry_reason": "SMAクロス・指値",
+"entry": 232071.0,
+"exit": 245995.26,
+"reason": "利確",
+"pnl": 17962,
+"hold_min": 445,
+"interval": "15min",
+"mfe_pct": 6.0,
+"mae_pct": 0.715,
+"exit_pct": 6.0,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "tp",
+"text": "利確（途中の最大含み損は-0.71%。損切りまでの余裕は2.29%）",
 "after": null
 }
 ]
