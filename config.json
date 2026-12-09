@@ -67,40 +67,6 @@
     {
       "trail_pct": 0.0,
       "entry_order": "limit",
-      "symbol": "BTC_JPY",
-      "interval": "1hour",
-      "fast_period": 5,
-      "slow_period": 26,
-      "stop_loss_pct": 1.0,
-      "take_profit_pct": 2.0,
-      "allow_short": true,
-      "trend_ma": 0,
-      "rsi_max": 0,
-      "atr_min": 0,
-      "confirm": 0,
-      "pullback": 0.0,
-      "early_exit": 0.0,
-      "smart_tp": 0.0
-    },
-    {
-      "trail_pct": 1.0,
-      "entry_order": "market",
-      "symbol": "BCH_JPY",
-      "interval": "1hour",
-      "fast_period": 5,
-      "slow_period": 40,
-      "stop_loss_pct": 3.0,
-      "take_profit_pct": 6.0,
-      "allow_short": true,
-      "trend_ma": 0,
-      "rsi_max": 0,
-      "atr_min": 0,
-      "confirm": 0,
-      "pullback": 1,
-      "early_exit": 0.0,
-      "smart_tp": 1
-    },
-    {
       "symbol": "ETH_JPY",
       "interval": "15min",
       "fast_period": 5,
@@ -108,9 +74,13 @@
       "stop_loss_pct": 3.0,
       "take_profit_pct": 6.0,
       "allow_short": true,
-      "trail_pct": 0.0,
-      "entry_order": "limit",
-      "pullback": 0
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0,
+      "pullback": 0,
+      "early_exit": 0.0,
+      "smart_tp": 0.0
     },
     {
       "symbol": "SOL_JPY",
@@ -129,21 +99,51 @@
       "pullback": 0.0,
       "early_exit": 0.0,
       "smart_tp": 0.0
+    },
+    {
+      "symbol": "BCH_JPY",
+      "interval": "1hour",
+      "fast_period": 5,
+      "slow_period": 40,
+      "stop_loss_pct": 3.0,
+      "take_profit_pct": 6.0,
+      "allow_short": true,
+      "trail_pct": 1.0,
+      "entry_order": "market",
+      "trend_ma": 0,
+      "rsi_max": 0,
+      "atr_min": 0,
+      "confirm": 0,
+      "pullback": 1,
+      "early_exit": 0.0,
+      "smart_tp": 1
+    },
+    {
+      "symbol": "BTC_JPY",
+      "interval": "1hour",
+      "fast_period": 9,
+      "slow_period": 26,
+      "stop_loss_pct": 1.0,
+      "take_profit_pct": 2.0,
+      "allow_short": true,
+      "trail_pct": 0.0,
+      "entry_order": "limit",
+      "pullback": 0,
+      "early_exit": 1
     }
   ],
   "trail_pct": 1.0,
   "entry_order": "market",
   "gemini_filter": "off",
   "market_regime": {
-    "date": "2026-12-08",
+    "date": "2026-12-09",
     "no_long": false,
-    "no_short": true,
+    "no_short": false,
     "storm_until_ms": 0,
     "reasons": [
-      "資金調達率が直近30日でかなり低い（売りに偏り, z=-2.07）→ 新規の売りを控える",
       "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
     ],
-    "expires_ms": 1796771145557
+    "expires_ms": 1796885160128
   },
   "max_coins": 8,
   "max_same_side": 3,
