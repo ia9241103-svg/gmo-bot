@@ -546,5 +546,29 @@
 "code": "trail_win",
 "text": "トレーリングで利益を守って決済（最大+2.48%のうち+1.09%を確保）",
 "after": null
+},
+{
+"time": "2026-12-09T22:30:47+09:00",
+"close_ms": 1796823047846,
+"symbol": "SOL_JPY",
+"side": "BUY",
+"entry_reason": "SMAクロス・指値",
+"entry": 9760.0,
+"exit": 10052.800000000001,
+"reason": "利確",
+"pnl": 8989,
+"hold_min": 260,
+"interval": "1hour",
+"mfe_pct": 3.0,
+"mae_pct": 0.871,
+"exit_pct": 3.0,
+"tp_pct": 3.0,
+"sl_pct": 1.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "tp",
+"text": "利確（途中の最大含み損は-0.87%。損切りまでの余裕は0.13%）",
+"after": null
 }
 ]
