@@ -498,5 +498,29 @@
 "code": "loss_normal",
 "text": "途中で+0.43%まで行ったが伸びきらず損切り。想定の範囲内の負け",
 "after": null
+},
+{
+"time": "2026-12-09T20:00:54+09:00",
+"close_ms": 1796814054664,
+"symbol": "DOGE_JPY",
+"side": "SELL",
+"entry_reason": "SMAクロス",
+"entry": 7.719931531531532,
+"exit": 7.880588159588159,
+"reason": "逆シグナル",
+"pnl": -6423,
+"hold_min": 480,
+"interval": "1hour",
+"mfe_pct": 0.504,
+"mae_pct": 2.928,
+"exit_pct": -2.081,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 182,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.50% / 最大-2.93%）",
+"after": null
 }
 ]
