@@ -522,5 +522,29 @@
 "code": "reverse",
 "text": "逆のサインで決済（最大+0.50% / 最大-2.93%）",
 "after": null
+},
+{
+"time": "2026-12-09T21:45:39+09:00",
+"close_ms": 1796820339865,
+"symbol": "BCH_JPY",
+"side": "BUY",
+"entry_reason": "SMAクロス",
+"entry": 30019.151515151512,
+"exit": 30345.18,
+"reason": "トレーリング決済",
+"pnl": 3228,
+"hold_min": 210,
+"interval": "1hour",
+"mfe_pct": 2.481,
+"mae_pct": 0.37,
+"exit_pct": 1.086,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "trail_win",
+"text": "トレーリングで利益を守って決済（最大+2.48%のうち+1.09%を確保）",
+"after": null
 }
 ]
