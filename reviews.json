@@ -746,5 +746,29 @@
 "code": "trail_loss",
 "text": "トレーリングの損切りに掛かって決済（最大+1.23%）",
 "after": null
+},
+{
+"time": "2026-12-11T00:00:58+09:00",
+"close_ms": 1796914858967,
+"symbol": "ETH_JPY",
+"side": "BUY",
+"entry_reason": "SMAクロス・指値",
+"entry": 238428.0,
+"exit": 236854.98400000003,
+"reason": "逆シグナル",
+"pnl": -1966,
+"hold_min": 95,
+"interval": "15min",
+"mfe_pct": 0.659,
+"mae_pct": 0.95,
+"exit_pct": -0.66,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.66% / 最大-0.95%）",
+"after": null
 }
 ]
