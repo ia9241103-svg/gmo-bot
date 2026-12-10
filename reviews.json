@@ -666,5 +666,29 @@
 "code": "tp",
 "text": "利確（途中の最大含み損は-0.11%。損切りまでの余裕は0.89%）",
 "after": null
+},
+{
+"time": "2026-12-10T18:00:55+09:00",
+"close_ms": 1796893255240,
+"symbol": "XRP_JPY",
+"side": "BUY",
+"entry_reason": "押し目・指値",
+"entry": 130.957,
+"exit": 128.5991091703057,
+"reason": "逆シグナル",
+"pnl": -5400,
+"hold_min": 175,
+"interval": "1hour",
+"mfe_pct": 0.529,
+"mae_pct": 2.033,
+"exit_pct": -1.801,
+"tp_pct": 4.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "reverse",
+"text": "逆のサインで決済（最大+0.53% / 最大-2.03%）",
+"after": null
 }
 ]
