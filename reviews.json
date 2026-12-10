@@ -722,5 +722,29 @@
 "code": "gave_back",
 "text": "最大+3.27%の含み益があったが、逆のサインまで持って+1.17%に → 利確・トレーリングを早めた方が良い可能性",
 "after": null
+},
+{
+"time": "2026-12-10T22:40:41+09:00",
+"close_ms": 1796910041510,
+"symbol": "BCH_JPY",
+"side": "SELL",
+"entry_reason": "戻り売り",
+"entry": 29880.8,
+"exit": 29921.57,
+"reason": "トレーリング決済",
+"pnl": -408,
+"hold_min": 755,
+"interval": "1hour",
+"mfe_pct": 1.228,
+"mae_pct": 1.045,
+"exit_pct": -0.136,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "trail_loss",
+"text": "トレーリングの損切りに掛かって決済（最大+1.23%）",
+"after": null
 }
 ]
