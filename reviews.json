@@ -698,5 +698,29 @@
 "text": "決済後3時間の値動きから見ても妥当な決済（さらに進んだ幅 +0.83%）",
 "best_after_pct": 0.834
 }
+},
+{
+"time": "2026-12-10T22:20:35+09:00",
+"close_ms": 1796908835488,
+"symbol": "ETH_JPY",
+"side": "SELL",
+"entry_reason": "SMAクロス・指値",
+"entry": 241375.0,
+"exit": 238552.6451612903,
+"reason": "逆シグナル",
+"pnl": 3500,
+"hold_min": 750,
+"interval": "15min",
+"mfe_pct": 3.268,
+"mae_pct": 0.053,
+"exit_pct": 1.169,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "gave_back",
+"text": "最大+3.27%の含み益があったが、逆のサインまで持って+1.17%に → 利確・トレーリングを早めた方が良い可能性",
+"after": null
 }
 ]
