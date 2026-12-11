@@ -922,5 +922,29 @@
 "text": "決済後3時間の値動きから見ても妥当な決済（さらに進んだ幅 +1.58%）",
 "best_after_pct": 1.585
 }
+},
+{
+"time": "2026-12-11T16:55:30+09:00",
+"close_ms": 1796975730329,
+"symbol": "XRP_JPY",
+"side": "SELL",
+"entry_reason": "戻り売り・指値",
+"entry": 126.039,
+"exit": 125.91659000000001,
+"reason": "トレーリング決済",
+"pnl": 290,
+"hold_min": 110,
+"interval": "1hour",
+"mfe_pct": 1.095,
+"mae_pct": 0.491,
+"exit_pct": 0.097,
+"tp_pct": 4.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "trail_win",
+"text": "トレーリングで利益を守って決済（最大+1.09%のうち+0.10%を確保）",
+"after": null
 }
 ]
