@@ -136,14 +136,14 @@
   "entry_order": "market",
   "gemini_filter": "off",
   "market_regime": {
-    "date": "2026-12-10",
+    "date": "2026-12-11",
     "no_long": false,
     "no_short": false,
     "storm_until_ms": 0,
     "reasons": [
       "板が薄い銘柄を候補から外す: LTC, ADA, LINK, DOT, ATOM"
     ],
-    "expires_ms": 1796986200178
+    "expires_ms": 1797077574196
   },
   "max_coins": 8,
   "max_same_side": 3,
