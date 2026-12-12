@@ -1090,5 +1090,29 @@
 "text": "決済後3時間の値動きから見ても妥当な決済（さらに進んだ幅 +2.63%）",
 "best_after_pct": 2.633
 }
+},
+{
+"time": "2026-12-12T11:15:36+09:00",
+"close_ms": 1797041736958,
+"symbol": "BTC_JPY",
+"side": "BUY",
+"entry_reason": "SMAクロス・指値",
+"entry": 7670453.0,
+"exit": 7590319.47,
+"reason": "損切り",
+"pnl": -3125,
+"hold_min": 0,
+"interval": "1hour",
+"mfe_pct": 0.0,
+"mae_pct": 1.046,
+"exit_pct": -1.045,
+"tp_pct": 2.0,
+"sl_pct": 1.0,
+"trail_pct": 0,
+"pullback": 0,
+"hold_cost": 0,
+"code": "fake",
+"text": "入ってすぐ逆に動いて損切り（含み益は最大+0.00%）→ だまし。入るのが早かった可能性",
+"after": null
 }
 ]
