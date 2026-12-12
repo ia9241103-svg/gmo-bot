@@ -1142,5 +1142,29 @@
 "code": "trail_win",
 "text": "トレーリングで利益を守って決済（最大+1.80%のうち+0.77%を確保）",
 "after": null
+},
+{
+"time": "2026-12-12T18:20:38+09:00",
+"close_ms": 1797067238741,
+"symbol": "BCH_JPY",
+"side": "BUY",
+"entry_reason": "押し目",
+"entry": 30709.865979381448,
+"exit": 29774.070000000003,
+"reason": "損切り",
+"pnl": -9077,
+"hold_min": 615,
+"interval": "1hour",
+"mfe_pct": 0.466,
+"mae_pct": 3.047,
+"exit_pct": -3.047,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 0,
+"code": "loss_normal",
+"text": "途中で+0.47%まで行ったが伸びきらず損切り。想定の範囲内の負け",
+"after": null
 }
 ]
