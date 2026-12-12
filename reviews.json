@@ -1118,5 +1118,29 @@
 "text": "損切り後3時間以内に建値まで戻った（ノイズで切られた可能性）",
 "best_after_pct": 1.787
 }
+},
+{
+"time": "2026-12-12T16:55:28+09:00",
+"close_ms": 1797062128088,
+"symbol": "DOGE_JPY",
+"side": "BUY",
+"entry_reason": "SMAクロス",
+"entry": 7.616581070794215,
+"exit": 7.67496,
+"reason": "トレーリング決済",
+"pnl": 2120,
+"hold_min": 535,
+"interval": "1hour",
+"mfe_pct": 1.804,
+"mae_pct": 0.205,
+"exit_pct": 0.766,
+"tp_pct": 6.0,
+"sl_pct": 3.0,
+"trail_pct": 1.0,
+"pullback": 1,
+"hold_cost": 181,
+"code": "trail_win",
+"text": "トレーリングで利益を守って決済（最大+1.80%のうち+0.77%を確保）",
+"after": null
 }
 ]
